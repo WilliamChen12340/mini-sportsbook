@@ -1,5 +1,5 @@
 <script setup>
-// 父子元件溝通 (面試必考)：透過 defineProps 接收資料，透過 defineEmits 通知父元件事件
+// Parent-child communication: receive matches via defineProps and emit selection events via defineEmits
 defineProps({
   matches: { type: Array, required: true },
   selectedBet: { type: Object, default: null }
@@ -12,15 +12,15 @@ function isSelected(matchId, selection, selectedBet) {
 }
 
 function statusLabel(status) {
-  return { Open: '開放下注', Locked: '已封盤', Settled: '已開獎' }[status] || status
+  return { Open: 'Open', Locked: 'Locked', Settled: 'Settled' }[status] || status
 }
 </script>
 
 <template>
   <section class="panel">
     <div class="panel-header">
-      <h2>熱門賽事盤口</h2>
-      <span class="hint">點選賠率加入右側投注單</span>
+      <h2>Live Markets</h2>
+      <span class="hint">Select odds to add to your Bet Slip</span>
     </div>
 
     <div class="match-list">
@@ -29,7 +29,7 @@ function statusLabel(status) {
           <span class="league-badge">{{ match.league }}</span>
           <span class="status-pill" :class="match.status.toLowerCase()">
             {{ statusLabel(match.status) }}
-            <template v-if="match.result"> · 結果：{{ match.result }}</template>
+            <template v-if="match.result"> · Result: {{ match.result }}</template>
           </span>
         </div>
 
@@ -46,7 +46,7 @@ function statusLabel(status) {
             :disabled="match.status !== 'Open'"
             @click="emit('select-odds', match, 'Home')"
           >
-            <span class="odds-label">主勝</span>
+            <span class="odds-label">Home</span>
             <span class="odds-value">{{ Number(match.homeOdds).toFixed(2) }}</span>
           </button>
 
@@ -56,7 +56,7 @@ function statusLabel(status) {
             :disabled="match.status !== 'Open'"
             @click="emit('select-odds', match, 'Draw')"
           >
-            <span class="odds-label">和局</span>
+            <span class="odds-label">Draw</span>
             <span class="odds-value">{{ Number(match.drawOdds).toFixed(2) }}</span>
           </button>
 
@@ -66,7 +66,7 @@ function statusLabel(status) {
             :disabled="match.status !== 'Open'"
             @click="emit('select-odds', match, 'Away')"
           >
-            <span class="odds-label">客勝</span>
+            <span class="odds-label">Away</span>
             <span class="odds-value">{{ Number(match.awayOdds).toFixed(2) }}</span>
           </button>
         </div>

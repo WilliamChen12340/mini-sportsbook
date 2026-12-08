@@ -3,7 +3,7 @@ using System.ComponentModel.DataAnnotations;
 namespace MiniSportsbook.Api.Models;
 
 /// <summary>
-/// 會員資料表：重點在於 Balance 使用 decimal (精準十進位) 與 RowVersion (樂觀鎖防併發超扣)
+/// User account entity: uses decimal for financial precision and RowVersion for optimistic concurrency control.
 /// </summary>
 public class User
 {
@@ -12,10 +12,10 @@ public class User
     [MaxLength(50)]
     public string Username { get; set; } = string.Empty;
 
-    /// <summary>帳戶餘額，金融/運彩金額嚴禁使用 float/double，必須用 decimal</summary>
+    /// <summary>Wallet balance. Always use decimal (never float/double) for financial amounts.</summary>
     public decimal Balance { get; set; }
 
-    /// <summary>SQL Server 內建 rowversion，EF Core 會在 UPDATE WHERE 子句自動比對，防止併發 Race Condition</summary>
+    /// <summary>SQL Server rowversion token; EF Core checks it in UPDATE WHERE clauses to prevent race conditions.</summary>
     [Timestamp]
     public byte[] RowVersion { get; set; } = Array.Empty<byte>();
 
@@ -25,7 +25,7 @@ public class User
 }
 
 /// <summary>
-/// 賽事盤口資料表
+/// Sports match and betting market entity.
 /// </summary>
 public class Match
 {
@@ -42,11 +42,11 @@ public class Match
 
     public DateTime StartTime { get; set; }
 
-    /// <summary>Open (開放下注) | Locked (已封盤) | Settled (已開獎結算)</summary>
+    /// <summary>Open | Locked | Settled</summary>
     [MaxLength(20)]
     public string Status { get; set; } = "Open";
 
-    /// <summary>開獎結果：Home | Draw | Away (未開獎時為 null)</summary>
+    /// <summary>Settlement result: Home | Draw | Away (null before settlement)</summary>
     [MaxLength(10)]
     public string? Result { get; set; }
 
@@ -61,7 +61,7 @@ public class Match
 }
 
 /// <summary>
-/// 注單資料表：記錄下注當下鎖定的賠率 (LockedOdds) 與防重複送出的冪等鍵 (IdempotencyKey)
+/// Bet ticket entity: captures locked odds at placement time and enforces idempotency via a unique key.
 /// </summary>
 public class Bet
 {
@@ -73,27 +73,27 @@ public class Bet
     public int MatchId { get; set; }
     public Match? Match { get; set; }
 
-    /// <summary>下注選項：Home | Draw | Away</summary>
+    /// <summary>Bet selection: Home | Draw | Away</summary>
     [MaxLength(10)]
     public string Selection { get; set; } = string.Empty;
 
-    /// <summary>下注本金</summary>
+    /// <summary>Wagered stake amount</summary>
     public decimal Stake { get; set; }
 
-    /// <summary>下注當下鎖定的賠率（後續盤口改賠率不影響已成立注單）</summary>
+    /// <summary>Odds locked at bet placement time (unaffected by subsequent odds changes)</summary>
     public decimal LockedOdds { get; set; }
 
-    /// <summary>預計派彩金額 = Stake * LockedOdds</summary>
+    /// <summary>Expected payout = Stake * LockedOdds</summary>
     public decimal PotentialPayout { get; set; }
 
-    /// <summary>實際派彩金額（未結算或輸了為 0）</summary>
+    /// <summary>Actual credited payout (0 if pending or lost)</summary>
     public decimal ActualPayout { get; set; }
 
     /// <summary>Pending | Won | Lost</summary>
     [MaxLength(20)]
     public string Status { get; set; } = "Pending";
 
-    /// <summary>冪等鍵（Unique Index）：防止前端連點或網路重試導致重複扣款</summary>
+    /// <summary>Idempotency key (Unique Index) to prevent duplicate charges on retries or double-clicks</summary>
     [MaxLength(64)]
     public string IdempotencyKey { get; set; } = string.Empty;
 

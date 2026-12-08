@@ -8,7 +8,7 @@ using MiniSportsbook.Api.Models;
 namespace MiniSportsbook.Api.Services;
 
 /// <summary>
-/// 運彩核心商業邏輯層（透過 DI 註冊為 Scoped 生命週期，與同一個 Request 的 DbContext 共用）
+/// Core sportsbook business logic (registered as Scoped DI, sharing the request-scoped DbContext).
 /// </summary>
 public class BettingService : IBettingService
 {
@@ -29,7 +29,7 @@ public class BettingService : IBettingService
 
     public async Task<List<Match>> GetMatchesAsync()
     {
-        // 唯讀查詢加上 AsNoTracking()：關閉 EF Core Change Tracker，減少記憶體配置與 CPU 開銷
+        // AsNoTracking() disables EF Core change tracking for read-only queries to reduce memory & CPU overhead.
         return await _db.Matches
             .AsNoTracking()
             .OrderBy(m => m.StartTime)
@@ -40,7 +40,7 @@ public class BettingService : IBettingService
     {
         var user = await _db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == userId);
         if (user is null)
-            throw new DomainException($"找不到會員 (ID: {userId})", StatusCodes.Status404NotFound);
+            throw new DomainException($"User not found (ID: {userId}).", StatusCodes.Status404NotFound);
         return user;
     }
 
@@ -48,7 +48,7 @@ public class BettingService : IBettingService
     {
         var user = await _db.Users.FirstOrDefaultAsync(u => u.Id == userId);
         if (user is null)
-            throw new DomainException($"找不到會員 (ID: {userId})", StatusCodes.Status404NotFound);
+            throw new DomainException($"User not found (ID: {userId}).", StatusCodes.Status404NotFound);
 
         user.Balance += amount;
         await _db.SaveChangesAsync();
@@ -56,16 +56,16 @@ public class BettingService : IBettingService
     }
 
     /// <summary>
-    /// 核心下注交易：冪等性防重 + ACID Transaction + 封盤檢查 + 樂觀鎖防併發超扣
+    /// Core bet placement: idempotency guard + ACID transaction + market status check + optimistic concurrency lock.
     /// </summary>
     public async Task<BetResponse> PlaceBetAsync(PlaceBetRequest request)
     {
         if (!ValidSelections.Contains(request.Selection))
-            throw new DomainException("無效的下注選項，請選擇 Home、Draw 或 Away。");
+            throw new DomainException("Invalid selection. Allowed values: Home, Draw, Away.");
 
         var normalizedSelection = NormalizeSelection(request.Selection);
 
-        // 1. 冪等性檢查 (Idempotency)：如果同一個 IdempotencyKey 已下注成功，直接回傳原注單不重複扣款
+        // 1. Idempotency check: if this IdempotencyKey was already processed, return the original bet without double-charging.
         var existingBet = await _db.Bets
             .AsNoTracking()
             .Include(b => b.Match)
@@ -74,32 +74,32 @@ public class BettingService : IBettingService
         if (existingBet is not null)
             return ToBetResponse(existingBet);
 
-        // 2. 開啟資料庫交易 (Transaction)：確保「扣款」與「建立注單」要嘛同時成功，要嘛同時回滾
+        // 2. Explicit DB transaction: ensures balance deduction and bet insertion succeed or roll back atomically.
         await using var tx = await _db.Database.BeginTransactionAsync();
 
         var match = await _db.Matches.FirstOrDefaultAsync(m => m.Id == request.MatchId);
         if (match is null)
-            throw new DomainException($"找不到賽事 (ID: {request.MatchId})", StatusCodes.Status404NotFound);
+            throw new DomainException($"Match not found (ID: {request.MatchId}).", StatusCodes.Status404NotFound);
 
         if (!string.Equals(match.Status, "Open", StringComparison.OrdinalIgnoreCase))
-            throw new DomainException($"該場賽事目前狀態為「{match.Status}」，已停止下注。", StatusCodes.Status409Conflict);
+            throw new DomainException($"Match is currently '{match.Status}' and not accepting bets.", StatusCodes.Status409Conflict);
 
         var user = await _db.Users.FirstOrDefaultAsync(u => u.Id == request.UserId);
         if (user is null)
-            throw new DomainException($"找不到會員 (ID: {request.UserId})", StatusCodes.Status404NotFound);
+            throw new DomainException($"User not found (ID: {request.UserId}).", StatusCodes.Status404NotFound);
 
         if (user.Balance < request.Stake)
-            throw new DomainException($"餘額不足！目前餘額：{user.Balance:N2}，下注金額：{request.Stake:N2}");
+            throw new DomainException($"Insufficient balance. Available: ${user.Balance:N2}, Stake: ${request.Stake:N2}.");
 
         var lockedOdds = normalizedSelection switch
         {
             "Home" => match.HomeOdds,
             "Draw" => match.DrawOdds,
             "Away" => match.AwayOdds,
-            _ => throw new DomainException("無效的下注選項。")
+            _ => throw new DomainException("Invalid selection.")
         };
 
-        // 3. 扣款並建立注單（EF Core 會在 UPDATE Users 時自動檢查 RowVersion 樂觀鎖）
+        // 3. Deduct balance & create bet (EF Core checks User.RowVersion on UPDATE for optimistic locking).
         user.Balance -= request.Stake;
 
         var bet = new Bet
@@ -126,7 +126,7 @@ public class BettingService : IBettingService
 
     public async Task<List<BetResponse>> GetUserBetsAsync(int userId)
     {
-        // 使用 Include(b => b.Match) 一次 JOIN 撈出賽事名稱，避免 N+1 Query 問題
+        // Eager-load Match via Include() to avoid N+1 query issues.
         var bets = await _db.Bets
             .AsNoTracking()
             .Include(b => b.Match)
@@ -141,10 +141,10 @@ public class BettingService : IBettingService
     {
         var match = await _db.Matches.FirstOrDefaultAsync(m => m.Id == matchId);
         if (match is null)
-            throw new DomainException($"找不到賽事 (ID: {matchId})", StatusCodes.Status404NotFound);
+            throw new DomainException($"Match not found (ID: {matchId}).", StatusCodes.Status404NotFound);
 
         if (match.Status == "Settled")
-            throw new DomainException("已開獎結算的賽事不可再修改賠率。", StatusCodes.Status409Conflict);
+            throw new DomainException("Cannot update odds for a settled match.", StatusCodes.Status409Conflict);
 
         match.HomeOdds = request.HomeOdds;
         match.DrawOdds = request.DrawOdds;
@@ -153,7 +153,7 @@ public class BettingService : IBettingService
         if (!string.IsNullOrWhiteSpace(request.Status))
         {
             if (request.Status is not ("Open" or "Locked"))
-                throw new DomainException("控盤狀態僅能切換為 Open 或 Locked。");
+                throw new DomainException("Market status can only be set to 'Open' or 'Locked'.");
             match.Status = request.Status;
         }
 
@@ -162,12 +162,12 @@ public class BettingService : IBettingService
     }
 
     /// <summary>
-    /// 開獎批次結算派彩：在同一個 Transaction 內更新賽事狀態、結算所有 Pending 注單並派彩入帳
+    /// Atomic batch settlement: marks match settled, evaluates all Pending bets, and credits winning payouts in one transaction.
     /// </summary>
     public async Task<object> SettleMatchAsync(int matchId, SettleMatchRequest request)
     {
         if (!ValidSelections.Contains(request.Result))
-            throw new DomainException("無效的開獎結果，請輸入 Home、Draw 或 Away。");
+            throw new DomainException("Invalid settlement result. Allowed values: Home, Draw, Away.");
 
         var normalizedResult = NormalizeSelection(request.Result);
 
@@ -175,15 +175,15 @@ public class BettingService : IBettingService
 
         var match = await _db.Matches.FirstOrDefaultAsync(m => m.Id == matchId);
         if (match is null)
-            throw new DomainException($"找不到賽事 (ID: {matchId})", StatusCodes.Status404NotFound);
+            throw new DomainException($"Match not found (ID: {matchId}).", StatusCodes.Status404NotFound);
 
         if (match.Status == "Settled")
-            throw new DomainException("該賽事已完成開獎結算，請勿重複結算。", StatusCodes.Status409Conflict);
+            throw new DomainException("Match has already been settled.", StatusCodes.Status409Conflict);
 
         match.Status = "Settled";
         match.Result = normalizedResult;
 
-        // 搭配資料庫複合索引 (MatchId, Status) 走 Index Seek，並用 Include 一次載入會員避免 N+1
+        // Leverages composite index (MatchId, Status) for Index Seek and Include(b => b.User) to avoid N+1 queries.
         var pendingBets = await _db.Bets
             .Include(b => b.User)
             .Where(b => b.MatchId == matchId && b.Status == "Pending")
@@ -226,7 +226,7 @@ public class BettingService : IBettingService
     }
 
     /// <summary>
-    /// 熱門賽事投注報表：改用 Dapper 執行原生 T-SQL 聚合查詢，展示 EF Core vs Dapper 的混合實戰策略
+    /// Hot matches analytics report: uses Dapper with raw T-SQL aggregation to demonstrate an EF Core + Dapper hybrid strategy.
     /// </summary>
     public async Task<List<HotMatchReportDto>> GetHotMatchReportsAsync()
     {
@@ -256,7 +256,7 @@ public class BettingService : IBettingService
         "home" => "Home",
         "draw" => "Draw",
         "away" => "Away",
-        _ => throw new DomainException("無效的選項。")
+        _ => throw new DomainException("Invalid selection.")
     };
 
     private static BetResponse ToBetResponse(Bet bet) => new(

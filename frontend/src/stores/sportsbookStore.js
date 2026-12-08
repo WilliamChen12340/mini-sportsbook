@@ -3,8 +3,8 @@ import { ref } from 'vue'
 import { sportsbookApi } from '../api/sportsbookApi'
 
 /**
- * Pinia 全域狀態管理：
- * 類似前端的集中式資料庫，讓 Navbar、賽事列表、投注單、控盤後台共享同一份會員餘額與盤口狀態
+ * Pinia global store:
+ * Shares wallet balance, match markets, bet history, and analytics reports across all components.
  */
 export const useSportsbookStore = defineStore('sportsbook', () => {
   const user = ref({ id: 1, username: 'DemoPlayer', balance: 0 })
@@ -37,16 +37,16 @@ export const useSportsbookStore = defineStore('sportsbook', () => {
       bets.value = betsData
       reports.value = reportsData
     } catch (err) {
-      showToast(`載入失敗：${err.message}`, 'error')
+      showToast(`Failed to load data: ${err.message}`, 'error')
     }
   }
 
   function selectOdds(match, selection) {
     if (match.status !== 'Open') return
     const map = {
-      Home: { odds: match.homeOdds, label: `主勝 (${match.homeTeam})` },
-      Draw: { odds: match.drawOdds, label: '和局 (Draw)' },
-      Away: { odds: match.awayOdds, label: `客勝 (${match.awayTeam})` }
+      Home: { odds: match.homeOdds, label: `Home Win (${match.homeTeam})` },
+      Draw: { odds: match.drawOdds, label: 'Draw' },
+      Away: { odds: match.awayOdds, label: `Away Win (${match.awayTeam})` }
     }
     selectedBet.value = {
       match,
@@ -60,7 +60,7 @@ export const useSportsbookStore = defineStore('sportsbook', () => {
     if (!selectedBet.value || isSubmitting.value) return
     isSubmitting.value = true
     try {
-      // 每次點擊產生唯一 IdempotencyKey (UUID)，配合後端 Unique Index 防止重複扣款
+      // Generate a unique UUID IdempotencyKey per bet to prevent duplicate charges on retries
       const idempotencyKey = crypto.randomUUID
         ? crypto.randomUUID()
         : `bet-${Date.now()}-${Math.random().toString(16).slice(2)}`
@@ -73,7 +73,7 @@ export const useSportsbookStore = defineStore('sportsbook', () => {
         idempotencyKey
       })
 
-      showToast(`下注成功！注單 #${res.id}，預計派彩 $${res.potentialPayout.toLocaleString()}`)
+      showToast(`Bet #${res.id} placed! Potential payout: $${res.potentialPayout.toLocaleString()}`)
       selectedBet.value = null
       await refreshAll()
     } catch (err) {
@@ -87,7 +87,7 @@ export const useSportsbookStore = defineStore('sportsbook', () => {
     try {
       const res = await sportsbookApi.topUp(user.value.id, amount)
       user.value.balance = res.balance
-      showToast(`儲值成功！+$${amount.toLocaleString()}`)
+      showToast(`Top-up successful! +$${amount.toLocaleString()}`)
     } catch (err) {
       showToast(err.message, 'error')
     }
@@ -96,7 +96,7 @@ export const useSportsbookStore = defineStore('sportsbook', () => {
   async function updateMatchOdds(matchId, payload) {
     try {
       await sportsbookApi.updateOdds(matchId, payload)
-      showToast(`賽事 #${matchId} 盤口更新成功`)
+      showToast(`Match #${matchId} odds updated`)
       await refreshAll()
     } catch (err) {
       showToast(err.message, 'error')
@@ -107,7 +107,7 @@ export const useSportsbookStore = defineStore('sportsbook', () => {
     try {
       const res = await sportsbookApi.settleMatch(matchId, result)
       showToast(
-        `開獎完成！共結算 ${res.settledBets} 筆注單，中獎 ${res.wonBets} 筆，總派彩 $${Number(res.totalPayout).toLocaleString()}`
+        `Settled! ${res.settledBets} bet(s) evaluated, ${res.wonBets} won, total payout $${Number(res.totalPayout).toLocaleString()}`
       )
       await refreshAll()
     } catch (err) {

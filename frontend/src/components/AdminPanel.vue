@@ -5,7 +5,7 @@ import { useSportsbookStore } from '../stores/sportsbookStore'
 const store = useSportsbookStore()
 const drafts = reactive({})
 
-// 監聽 matches 變動，同步初始化每場賽事的控盤編輯表單
+// Sync local editable drafts whenever matches update
 watch(
   () => store.matches,
   (list) => {
@@ -36,7 +36,7 @@ function saveOdds(matchId) {
   <div class="admin-layout">
     <section class="panel">
       <div class="panel-header">
-        <h2>控盤後台（調賠率 / 封盤 / 開獎派彩）</h2>
+        <h2>Trader Console (Odds / Lock Market / Settle)</h2>
       </div>
 
       <div class="admin-list">
@@ -49,35 +49,35 @@ function saveOdds(matchId) {
 
           <div v-if="match.status !== 'Settled' && drafts[match.id]" class="admin-controls">
             <label>
-              主勝
+              Home Odds
               <input v-model.number="drafts[match.id].homeOdds" type="number" step="0.05" min="1.01" />
             </label>
             <label>
-              和局
+              Draw Odds
               <input v-model.number="drafts[match.id].drawOdds" type="number" step="0.05" min="1.01" />
             </label>
             <label>
-              客勝
+              Away Odds
               <input v-model.number="drafts[match.id].awayOdds" type="number" step="0.05" min="1.01" />
             </label>
             <label>
-              狀態
+              Status
               <select v-model="drafts[match.id].status">
-                <option value="Open">Open (開盤)</option>
-                <option value="Locked">Locked (封盤)</option>
+                <option value="Open">Open</option>
+                <option value="Locked">Locked</option>
               </select>
             </label>
-            <button class="secondary-btn" @click="saveOdds(match.id)">更新盤口</button>
+            <button class="secondary-btn" @click="saveOdds(match.id)">Update Market</button>
           </div>
 
           <div v-if="match.status !== 'Settled'" class="settle-row">
-            <span class="hint">一鍵開獎並派彩：</span>
-            <button class="settle-btn" @click="store.settleMatch(match.id, 'Home')">主勝 ({{ match.homeTeam }})</button>
-            <button class="settle-btn" @click="store.settleMatch(match.id, 'Draw')">和局</button>
-            <button class="settle-btn" @click="store.settleMatch(match.id, 'Away')">客勝 ({{ match.awayTeam }})</button>
+            <span class="hint">Settle & Payout:</span>
+            <button class="settle-btn" @click="store.settleMatch(match.id, 'Home')">Home ({{ match.homeTeam }})</button>
+            <button class="settle-btn" @click="store.settleMatch(match.id, 'Draw')">Draw</button>
+            <button class="settle-btn" @click="store.settleMatch(match.id, 'Away')">Away ({{ match.awayTeam }})</button>
           </div>
           <div v-else class="hint">
-            已開獎結算 · 開獎結果：<strong>{{ match.result }}</strong>
+            Settled · Result: <strong>{{ match.result }}</strong>
           </div>
         </div>
       </div>
@@ -85,18 +85,18 @@ function saveOdds(matchId) {
 
     <section class="panel">
       <div class="panel-header">
-        <h2>熱門賽事損益報表（Dapper 原生 T-SQL 查詢）</h2>
+        <h2>Hot Matches P&amp;L Report (Dapper Raw T-SQL)</h2>
       </div>
       <table class="data-table">
         <thead>
           <tr>
-            <th>聯盟</th>
-            <th>賽事</th>
-            <th>狀態</th>
-            <th>總注數</th>
-            <th>總投注額</th>
-            <th>總派彩</th>
-            <th>莊家淨損益</th>
+            <th>League</th>
+            <th>Match</th>
+            <th>Status</th>
+            <th>Total Bets</th>
+            <th>Total Stake</th>
+            <th>Total Payout</th>
+            <th>House Net P&amp;L</th>
           </tr>
         </thead>
         <tbody>

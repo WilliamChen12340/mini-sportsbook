@@ -6,7 +6,7 @@ const store = useSportsbookStore()
 const stake = ref(500)
 const quickAmounts = [100, 500, 1000, 5000]
 
-// computed 計算屬性：會自動追蹤 stake 與 selectedBet 變化並快取結果
+// Reactive computed property: automatically recalculates potential payout when stake or odds change
 const potentialPayout = computed(() => {
   if (!store.selectedBet || !stake.value || stake.value <= 0) return '0.00'
   return (Number(stake.value) * Number(store.selectedBet.odds)).toFixed(2)
@@ -25,11 +25,11 @@ const canSubmit = computed(() => {
 <template>
   <aside class="panel bet-slip">
     <div class="panel-header">
-      <h2>投注單 (Bet Slip)</h2>
+      <h2>Bet Slip</h2>
     </div>
 
     <div v-if="!store.selectedBet" class="empty-slip">
-      請先從左側點選任一開放賽事的賠率
+      Select any open market odds on the left to place a bet
     </div>
 
     <div v-else class="slip-body">
@@ -43,7 +43,7 @@ const canSubmit = computed(() => {
         </div>
       </div>
 
-      <label class="field-label" for="stake-input">下注金額 (TWD)</label>
+      <label class="field-label" for="stake-input">Stake Amount (USD)</label>
       <input
         id="stake-input"
         v-model.number="stake"
@@ -66,12 +66,12 @@ const canSubmit = computed(() => {
       </div>
 
       <div class="payout-row">
-        <span>預計派彩金額</span>
+        <span>Potential Payout</span>
         <strong class="payout-value">${{ Number(potentialPayout).toLocaleString() }}</strong>
       </div>
 
       <p v-if="Number(stake) > Number(store.user.balance)" class="warn-text">
-        餘額不足（目前餘額 ${{ Number(store.user.balance).toLocaleString() }}）
+        Insufficient balance (Available: ${{ Number(store.user.balance).toLocaleString() }})
       </p>
 
       <button
@@ -79,7 +79,7 @@ const canSubmit = computed(() => {
         :disabled="!canSubmit"
         @click="store.submitBet(stake)"
       >
-        {{ store.isSubmitting ? '交易送出中...' : '確認下注' }}
+        {{ store.isSubmitting ? 'Placing Bet...' : 'Place Bet' }}
       </button>
     </div>
   </aside>

@@ -11,7 +11,7 @@ public class MatchesController : ControllerBase
     private readonly IBettingService _bettingService;
     public MatchesController(IBettingService bettingService) => _bettingService = bettingService;
 
-    /// <summary>取得所有賽事與即時賠率</summary>
+    /// <summary>List all matches and live odds.</summary>
     [HttpGet]
     public async Task<IActionResult> GetMatches()
     {
@@ -27,7 +27,7 @@ public class UsersController : ControllerBase
     private readonly IBettingService _bettingService;
     public UsersController(IBettingService bettingService) => _bettingService = bettingService;
 
-    /// <summary>取得會員資料與餘額</summary>
+    /// <summary>Get user profile and wallet balance.</summary>
     [HttpGet("{id:int}")]
     public async Task<IActionResult> GetUser(int id)
     {
@@ -35,7 +35,7 @@ public class UsersController : ControllerBase
         return Ok(new { user.Id, user.Username, user.Balance, user.CreatedAt });
     }
 
-    /// <summary>模擬儲值（方便測試下注）</summary>
+    /// <summary>Top up demo wallet balance.</summary>
     [HttpPost("{id:int}/topup")]
     public async Task<IActionResult> TopUp(int id, [FromBody] TopUpRequest request)
     {
@@ -51,7 +51,7 @@ public class BetsController : ControllerBase
     private readonly IBettingService _bettingService;
     public BetsController(IBettingService bettingService) => _bettingService = bettingService;
 
-    /// <summary>下注（含冪等鍵防重複扣款、Transaction 與樂觀鎖防併發超扣）</summary>
+    /// <summary>Place a bet (idempotency guard, ACID transaction, and optimistic concurrency lock).</summary>
     [HttpPost]
     public async Task<IActionResult> PlaceBet([FromBody] PlaceBetRequest request)
     {
@@ -59,7 +59,7 @@ public class BetsController : ControllerBase
         return Created($"/api/bets/{bet.Id}", bet);
     }
 
-    /// <summary>查詢會員的歷史注單</summary>
+    /// <summary>Get user's bet history.</summary>
     [HttpGet]
     public async Task<IActionResult> GetUserBets([FromQuery] int userId = 1)
     {
@@ -75,7 +75,7 @@ public class AdminController : ControllerBase
     private readonly IBettingService _bettingService;
     public AdminController(IBettingService bettingService) => _bettingService = bettingService;
 
-    /// <summary>控盤：調整賽事賠率或切換 Open / Locked 封盤狀態</summary>
+    /// <summary>Trader console: update match odds or toggle Open / Locked status.</summary>
     [HttpPut("{id:int}/odds")]
     public async Task<IActionResult> UpdateOdds(int id, [FromBody] UpdateOddsRequest request)
     {
@@ -83,7 +83,7 @@ public class AdminController : ControllerBase
         return Ok(match);
     }
 
-    /// <summary>控盤：開獎並批次結算派彩</summary>
+    /// <summary>Trader console: settle match and batch-credit winning payouts.</summary>
     [HttpPost("{id:int}/settle")]
     public async Task<IActionResult> SettleMatch(int id, [FromBody] SettleMatchRequest request)
     {
@@ -99,7 +99,7 @@ public class ReportsController : ControllerBase
     private readonly IBettingService _bettingService;
     public ReportsController(IBettingService bettingService) => _bettingService = bettingService;
 
-    /// <summary>熱門賽事投注與損益報表（使用 Dapper 原生 SQL 查詢）</summary>
+    /// <summary>Hot matches volume and house P&L report powered by Dapper raw T-SQL.</summary>
     [HttpGet("hot-matches")]
     public async Task<IActionResult> GetHotMatches()
     {

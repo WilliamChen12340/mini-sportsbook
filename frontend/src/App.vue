@@ -8,7 +8,7 @@ import AdminPanel from './components/AdminPanel.vue'
 const store = useSportsbookStore()
 const activeTab = ref('betting') // 'betting' | 'history' | 'admin'
 
-// Vue 生命週期 Hook (面試必考)：元件掛載到 DOM 後自動呼叫後端 API 載入初始資料
+// Vue lifecycle hook: fetch initial markets, wallet balance, bets, and reports on mount
 onMounted(() => {
   store.refreshAll()
 })
@@ -27,13 +27,13 @@ onMounted(() => {
 
       <nav class="tabs">
         <button :class="{ active: activeTab === 'betting' }" @click="activeTab = 'betting'">
-          賽事投注
+          Markets
         </button>
         <button :class="{ active: activeTab === 'history' }" @click="activeTab = 'history'">
-          我的注單 ({{ store.bets.length }})
+          My Bets ({{ store.bets.length }})
         </button>
         <button :class="{ active: activeTab === 'admin' }" @click="activeTab = 'admin'">
-          控盤後台 & 報表
+          Trader Console &amp; Reports
         </button>
       </nav>
 
@@ -51,7 +51,7 @@ onMounted(() => {
     </div>
 
     <main class="container">
-      <!-- 分頁 1：賽事盤口 + 投注單 -->
+      <!-- Tab 1: Live Markets + Bet Slip -->
       <div v-if="activeTab === 'betting'" class="betting-grid">
         <MatchList
           :matches="store.matches"
@@ -61,24 +61,24 @@ onMounted(() => {
         <BetSlip />
       </div>
 
-      <!-- 分頁 2：我的注單紀錄 -->
+      <!-- Tab 2: Bet History -->
       <section v-else-if="activeTab === 'history'" class="panel">
         <div class="panel-header">
-          <h2>我的注單紀錄</h2>
-          <button class="secondary-btn" @click="store.refreshAll()">重新整理</button>
+          <h2>My Bet History</h2>
+          <button class="secondary-btn" @click="store.refreshAll()">Refresh</button>
         </div>
-        <div v-if="store.bets.length === 0" class="empty-slip">目前尚無下注紀錄</div>
+        <div v-if="store.bets.length === 0" class="empty-slip">No bets placed yet</div>
         <table v-else class="data-table">
           <thead>
             <tr>
-              <th>單號</th>
-              <th>賽事</th>
-              <th>選項</th>
-              <th>鎖定賠率</th>
-              <th>本金</th>
-              <th>預計派彩</th>
-              <th>實際派彩</th>
-              <th>狀態</th>
+              <th>Ticket #</th>
+              <th>Match</th>
+              <th>Selection</th>
+              <th>Locked Odds</th>
+              <th>Stake</th>
+              <th>Potential Payout</th>
+              <th>Actual Payout</th>
+              <th>Status</th>
             </tr>
           </thead>
           <tbody>
@@ -98,7 +98,7 @@ onMounted(() => {
         </table>
       </section>
 
-      <!-- 分頁 3：控盤與 Dapper 報表 -->
+      <!-- Tab 3: Trader Console & Dapper Analytics Report -->
       <AdminPanel v-else />
     </main>
   </div>

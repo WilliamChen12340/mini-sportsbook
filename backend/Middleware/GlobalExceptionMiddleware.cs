@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore;
 namespace MiniSportsbook.Api.Middleware;
 
 /// <summary>
-/// 自訂商業邏輯例外，讓 Middleware 統一轉換成對應的 HTTP Status Code
+/// Custom domain exception mapped cleanly to HTTP status codes by GlobalExceptionMiddleware.
 /// </summary>
 public class DomainException : Exception
 {
@@ -20,9 +20,9 @@ public class DomainException : Exception
 }
 
 /// <summary>
-/// ASP.NET Core Middleware 管線範例：
-/// 1. 記錄每個 Request 的執行耗時 (ms)
-/// 2. 集中攔截商業例外、EF Core 併發衝突 (RowVersion)、與未預期錯誤，統一回傳 JSON
+/// ASP.NET Core middleware pipeline component:
+/// 1. Tracks per-request latency (ms).
+/// 2. Centralizes error handling for domain errors, EF Core optimistic concurrency conflicts, and unexpected exceptions.
 /// </summary>
 public class GlobalExceptionMiddleware
 {
@@ -49,14 +49,16 @@ public class GlobalExceptionMiddleware
         }
         catch (DbUpdateConcurrencyException ex)
         {
-            // 當兩個高併發請求同時修改同一個會員餘額時，SQL Server RowVersion 不符會觸發此例外
+            // Triggered when concurrent requests modify the same User/Match RowVersion simultaneously
             _logger.LogWarning(ex, "Optimistic concurrency conflict detected.");
-            await WriteErrorAsync(context, StatusCodes.Status409Conflict, "偵測到併發異動衝突（餘額或盤口已更新），請重新嘗試。");
+            await WriteErrorAsync(context, StatusCodes.Status409Conflict,
+                "Concurrent modification detected (balance or market updated). Please retry.");
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Unhandled server error.");
-            await WriteErrorAsync(context, StatusCodes.Status500InternalServerError, "系統發生未預期錯誤，請稍後再試。");
+            await WriteErrorAsync(context, StatusCodes.Status500InternalServerError,
+                "An unexpected server error occurred. Please try again later.");
         }
         finally
         {

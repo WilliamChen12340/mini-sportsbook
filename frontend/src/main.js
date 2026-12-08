@@ -3,7 +3,7 @@ import { createPinia } from 'pinia'
 import App from './App.vue'
 import './style.css'
 
-// 建立 Vue 3 實例並掛載 Pinia 全域狀態管理
+// Initialize Vue 3 application with Pinia global state management
 const app = createApp(App)
 app.use(createPinia())
 app.mount('#app')

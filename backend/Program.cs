@@ -5,19 +5,19 @@ using MiniSportsbook.Api.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// 1. 註冊 Controllers 與 Swagger (OpenAPI 文件)
+// 1. Register Controllers and Swagger (OpenAPI documentation)
 builder.Services.AddControllers();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 
-// 2. 註冊 EF Core DbContext (預設為 Scoped 生命週期：每個 HTTP Request 共用一個實例)
+// 2. Register EF Core DbContext (Scoped lifetime: one instance per HTTP request)
 builder.Services.AddDbContext<SportsbookDbContext>(options =>
     options.UseSqlServer(builder.Configuration.GetConnectionString("DefaultConnection")));
 
-// 3. 註冊商業邏輯服務 (Scoped DI)：Controller 只需依賴 IBettingService 介面，方便單元測試與抽換實作
+// 3. Register business logic service via Scoped DI for testability and decoupling
 builder.Services.AddScoped<IBettingService, BettingService>();
 
-// 4. 設定 CORS：允許前端 Vue (Vite 預設 Port 5173) 跨來源呼叫 Web API
+// 4. Configure CORS to allow Vue dev server origins
 builder.Services.AddCors(options =>
 {
     options.AddPolicy("AllowFrontend", policy =>
@@ -30,7 +30,7 @@ builder.Services.AddCors(options =>
 
 var app = builder.Build();
 
-// 5. 啟動時自動建立資料庫/資料表並塞入預設測試資料（含重試機制，確保 Docker Compose 啟動時能等待 MSSQL 就緒）
+// 5. Auto-create schema and seed demo data on startup (with retry loop for Docker Compose MSSQL readiness)
 using (var scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<SportsbookDbContext>();
@@ -51,7 +51,7 @@ using (var scope = app.Services.CreateScope())
     }
 }
 
-// 6. Middleware 管線順序 (由外到內包覆 Request / Response)
+// 6. Middleware pipeline (outermost to innermost)
 app.UseMiddleware<GlobalExceptionMiddleware>();
 
 if (app.Environment.IsDevelopment())

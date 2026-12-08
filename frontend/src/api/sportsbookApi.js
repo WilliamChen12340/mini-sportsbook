@@ -1,17 +1,17 @@
 import axios from 'axios'
 
-// 建立 Axios 實例：集中管理後端 Web API 網址與錯誤攔截
+// Centralized Axios client with base URL and unified error handling
 const api = axios.create({
   baseURL: import.meta.env.VITE_API_BASE_URL || 'http://localhost:5050/api',
   timeout: 10000,
   headers: { 'Content-Type': 'application/json' }
 })
 
-// Response 攔截器：統一把後端 GlobalExceptionMiddleware 回傳的錯誤訊息取出來
+// Response interceptor: unwrap data and normalize backend error messages
 api.interceptors.response.use(
   (res) => res.data,
   (err) => {
-    const message = err.response?.data?.error || err.message || '網路連線錯誤'
+    const message = err.response?.data?.error || err.message || 'Network error'
     return Promise.reject(new Error(message))
   }
 )

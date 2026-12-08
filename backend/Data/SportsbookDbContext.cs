@@ -13,7 +13,7 @@ public class SportsbookDbContext : DbContext
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
-        // 1. User 設定：精準十進位 + 樂觀鎖 RowVersion
+        // 1. User: decimal precision + RowVersion optimistic concurrency token
         modelBuilder.Entity<User>(entity =>
         {
             entity.HasIndex(u => u.Username).IsUnique();
@@ -21,7 +21,7 @@ public class SportsbookDbContext : DbContext
             entity.Property(u => u.RowVersion).IsRowVersion();
         });
 
-        // 2. Match 設定：賠率精度 DECIMAL(6,2) + 樂觀鎖
+        // 2. Match: DECIMAL(6,2) odds precision + RowVersion
         modelBuilder.Entity<Match>(entity =>
         {
             entity.Property(m => m.HomeOdds).HasPrecision(6, 2);
@@ -31,7 +31,7 @@ public class SportsbookDbContext : DbContext
             entity.HasIndex(m => m.Status);
         });
 
-        // 3. Bet 設定：金額精度 + 冪等鍵 Unique Index + 複合索引加速結算與個人查詢
+        // 3. Bet: decimal precision + Unique Index for idempotency + composite indexes for settlement & history
         modelBuilder.Entity<Bet>(entity =>
         {
             entity.Property(b => b.Stake).HasPrecision(18, 2);
@@ -39,13 +39,13 @@ public class SportsbookDbContext : DbContext
             entity.Property(b => b.PotentialPayout).HasPrecision(18, 2);
             entity.Property(b => b.ActualPayout).HasPrecision(18, 2);
 
-            // Unique Index 確保資料庫層級絕對不會寫入重複的 IdempotencyKey
+            // Unique Index guarantees database-level protection against duplicate IdempotencyKey submissions
             entity.HasIndex(b => b.IdempotencyKey).IsUnique();
 
-            // 複合索引 (MatchId, Status)：開獎結算查詢該場次 Pending 注單時走 Index Seek
+            // Composite index (MatchId, Status) enables Index Seek during batch settlement
             entity.HasIndex(b => new { b.MatchId, b.Status });
 
-            // 複合索引 (UserId, CreatedAt)：會員查個人注單歷史紀錄時走 Index Seek
+            // Composite index (UserId, CreatedAt) enables Index Seek for user bet history queries
             entity.HasIndex(b => new { b.UserId, b.CreatedAt });
 
             entity.HasOne(b => b.User)
@@ -81,8 +81,8 @@ public static class DbSeeder
                 new Match
                 {
                     League = "NBA",
-                    HomeTeam = "洛杉磯湖人",
-                    AwayTeam = "金州勇士",
+                    HomeTeam = "LA Lakers",
+                    AwayTeam = "Golden State Warriors",
                     StartTime = DateTime.UtcNow.AddHours(2),
                     Status = "Open",
                     HomeOdds = 1.85m,
@@ -92,8 +92,8 @@ public static class DbSeeder
                 new Match
                 {
                     League = "MLB",
-                    HomeTeam = "洛杉磯道奇",
-                    AwayTeam = "紐約洋基",
+                    HomeTeam = "LA Dodgers",
+                    AwayTeam = "NY Yankees",
                     StartTime = DateTime.UtcNow.AddHours(4),
                     Status = "Open",
                     HomeOdds = 1.72m,
@@ -102,9 +102,9 @@ public static class DbSeeder
                 },
                 new Match
                 {
-                    League = "英超",
-                    HomeTeam = "曼城",
-                    AwayTeam = "利物浦",
+                    League = "Premier League",
+                    HomeTeam = "Manchester City",
+                    AwayTeam = "Liverpool",
                     StartTime = DateTime.UtcNow.AddHours(6),
                     Status = "Open",
                     HomeOdds = 2.10m,
@@ -113,9 +113,9 @@ public static class DbSeeder
                 },
                 new Match
                 {
-                    League = "中華職棒",
-                    HomeTeam = "中信兄弟",
-                    AwayTeam = "統一獅",
+                    League = "CPBL",
+                    HomeTeam = "CTBC Brothers",
+                    AwayTeam = "Uni-Lions",
                     StartTime = DateTime.UtcNow.AddHours(1),
                     Status = "Open",
                     HomeOdds = 1.90m,

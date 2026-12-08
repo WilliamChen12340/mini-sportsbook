@@ -2,7 +2,7 @@ using System.ComponentModel.DataAnnotations;
 
 namespace MiniSportsbook.Api.Models;
 
-// 使用 C# record 定義不可變的 DTO (Data Transfer Object)，避免直接把 DB Entity 暴露給 API 呼叫端
+// Immutable DTOs using C# records to decouple API contracts from database entities.
 
 public record PlaceBetRequest(
     int UserId,
@@ -43,7 +43,7 @@ public record TopUpRequest(
 );
 
 /// <summary>
-/// 供 Dapper 原生 SQL 報表查詢映射使用
+/// Projection DTO mapped from Dapper raw T-SQL analytics query.
 /// </summary>
 public class HotMatchReportDto
 {
