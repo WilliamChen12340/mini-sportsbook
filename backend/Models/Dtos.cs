@@ -1,0 +1,58 @@
+using System.ComponentModel.DataAnnotations;
+
+namespace MiniSportsbook.Api.Models;
+
+// 使用 C# record 定義不可變的 DTO (Data Transfer Object)，避免直接把 DB Entity 暴露給 API 呼叫端
+
+public record PlaceBetRequest(
+    int UserId,
+    int MatchId,
+    [Required] string Selection,
+    [Range(10, 100000)] decimal Stake,
+    [Required, MaxLength(64)] string IdempotencyKey
+);
+
+public record BetResponse(
+    int Id,
+    int UserId,
+    int MatchId,
+    string MatchTitle,
+    string Selection,
+    decimal Stake,
+    decimal LockedOdds,
+    decimal PotentialPayout,
+    decimal ActualPayout,
+    string Status,
+    string IdempotencyKey,
+    DateTime CreatedAt
+);
+
+public record UpdateOddsRequest(
+    [Range(1.01, 50.0)] decimal HomeOdds,
+    [Range(1.01, 50.0)] decimal DrawOdds,
+    [Range(1.01, 50.0)] decimal AwayOdds,
+    string? Status
+);
+
+public record SettleMatchRequest(
+    [Required] string Result // Home | Draw | Away
+);
+
+public record TopUpRequest(
+    [Range(100, 100000)] decimal Amount
+);
+
+/// <summary>
+/// 供 Dapper 原生 SQL 報表查詢映射使用
+/// </summary>
+public class HotMatchReportDto
+{
+    public int MatchId { get; set; }
+    public string League { get; set; } = string.Empty;
+    public string MatchTitle { get; set; } = string.Empty;
+    public string Status { get; set; } = string.Empty;
+    public int TotalBets { get; set; }
+    public decimal TotalStake { get; set; }
+    public decimal TotalPayout { get; set; }
+    public decimal HouseNetProfit { get; set; }
+}

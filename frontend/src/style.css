@@ -1,0 +1,164 @@
+:root {
+  --bg: #0b1120;
+  --surface: #131c31;
+  --surface-2: #1c2842;
+  --border: #2a3a5c;
+  --text: #e2e8f0;
+  --muted: #94a3b8;
+  --accent: #22c55e;
+  --accent-hover: #16a34a;
+  --gold: #facc15;
+  --danger: #ef4444;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+}
+
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 28px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  flex-wrap: wrap;
+}
+
+.brand { display: flex; align-items: center; gap: 12px; }
+.brand h1 { margin: 0; font-size: 1.2rem; }
+.brand small { color: var(--muted); font-size: 0.78rem; }
+.logo-dot {
+  width: 14px; height: 14px; border-radius: 50%;
+  background: var(--accent); box-shadow: 0 0 12px var(--accent);
+}
+
+.tabs { display: flex; gap: 8px; }
+.tabs button {
+  background: transparent; color: var(--muted); border: 1px solid var(--border);
+  padding: 8px 16px; border-radius: 8px; cursor: pointer; font-weight: 600;
+}
+.tabs button.active { background: var(--accent); color: #052e16; border-color: var(--accent); }
+
+.wallet { display: flex; align-items: center; gap: 12px; }
+.wallet-user { display: block; font-size: 0.75rem; color: var(--muted); }
+.wallet-balance { font-size: 1.15rem; color: var(--gold); }
+.topup-btn {
+  background: var(--surface-2); color: var(--text); border: 1px solid var(--border);
+  padding: 7px 12px; border-radius: 8px; cursor: pointer;
+}
+.topup-btn:hover { border-color: var(--gold); color: var(--gold); }
+
+.toast {
+  max-width: 1180px; margin: 14px auto 0; padding: 12px 18px;
+  border-radius: 8px; font-weight: 600;
+}
+.toast.success { background: #14532d; color: #bbf7d0; border: 1px solid #22c55e; }
+.toast.error { background: #7f1d1d; color: #fecaca; border: 1px solid #ef4444; }
+
+.container { max-width: 1180px; margin: 24px auto; padding: 0 20px 48px; }
+.betting-grid { display: grid; grid-template-columns: 1fr 340px; gap: 20px; align-items: start; }
+
+.panel {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: 12px; padding: 20px;
+}
+.panel-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
+.panel-header h2 { margin: 0; font-size: 1.05rem; }
+.hint { color: var(--muted); font-size: 0.85rem; }
+
+.match-list, .admin-list { display: flex; flex-direction: column; gap: 14px; }
+.match-card, .admin-card {
+  background: var(--surface-2); border: 1px solid var(--border);
+  border-radius: 10px; padding: 16px;
+}
+.match-meta { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+.league-badge {
+  background: #1d4ed8; color: #dbeafe; padding: 3px 9px;
+  border-radius: 6px; font-size: 0.75rem; font-weight: 700;
+}
+.match-teams { display: flex; align-items: center; gap: 10px; font-size: 1.08rem; margin-bottom: 14px; }
+.vs { color: var(--muted); font-size: 0.85rem; }
+
+.odds-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.odds-btn {
+  display: flex; flex-direction: column; align-items: center; gap: 4px;
+  background: var(--surface); color: var(--text); border: 1px solid var(--border);
+  padding: 10px; border-radius: 8px; cursor: pointer; transition: 0.15s;
+}
+.odds-btn:hover:not(:disabled) { border-color: var(--accent); }
+.odds-btn.active { background: #14532d; border-color: var(--accent); }
+.odds-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.odds-label { font-size: 0.78rem; color: var(--muted); }
+.odds-value { font-size: 1.05rem; font-weight: 700; color: var(--gold); }
+
+.status-pill { padding: 3px 9px; border-radius: 999px; font-size: 0.75rem; font-weight: 700; }
+.status-pill.open, .status-pill.won { background: #14532d; color: #86efac; }
+.status-pill.locked, .status-pill.pending { background: #78350f; color: #fde68a; }
+.status-pill.settled, .status-pill.lost { background: #334155; color: #cbd5e1; }
+
+.bet-slip { position: sticky; top: 20px; }
+.empty-slip { color: var(--muted); text-align: center; padding: 28px 12px; }
+.slip-match { background: var(--surface-2); padding: 12px; border-radius: 8px; margin-bottom: 14px; }
+.slip-title { font-size: 0.9rem; color: var(--muted); margin-bottom: 6px; }
+.slip-pick { display: flex; justify-content: space-between; align-items: center; }
+.odds-highlight { color: var(--gold); font-size: 1.1rem; }
+
+.field-label { display: block; font-size: 0.85rem; color: var(--muted); margin-bottom: 6px; }
+.stake-input {
+  width: 100%; padding: 10px 12px; border-radius: 8px; font-size: 1rem;
+  background: var(--bg); color: var(--text); border: 1px solid var(--border);
+}
+.quick-amounts { display: flex; gap: 6px; margin: 10px 0 14px; }
+.chip-btn {
+  flex: 1; padding: 6px; background: var(--surface-2); color: var(--text);
+  border: 1px solid var(--border); border-radius: 6px; cursor: pointer; font-size: 0.82rem;
+}
+.chip-btn:hover { border-color: var(--accent); }
+
+.payout-row {
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 12px 0; border-top: 1px solid var(--border); margin-bottom: 10px;
+}
+.payout-value { color: var(--accent); font-size: 1.2rem; }
+.warn-text { color: #fca5a5; font-size: 0.84rem; margin: 0 0 10px; }
+
+.submit-btn {
+  width: 100%; padding: 12px; border: none; border-radius: 8px;
+  background: var(--accent); color: #052e16; font-weight: 700; font-size: 1rem; cursor: pointer;
+}
+.submit-btn:hover:not(:disabled) { background: var(--accent-hover); }
+.submit-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+.admin-layout { display: flex; flex-direction: column; gap: 20px; }
+.admin-title { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+.admin-controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; margin-bottom: 12px; }
+.admin-controls label { display: flex; flex-direction: column; gap: 4px; font-size: 0.8rem; color: var(--muted); }
+.admin-controls input, .admin-controls select {
+  padding: 6px 8px; border-radius: 6px; background: var(--bg);
+  color: var(--text); border: 1px solid var(--border); width: 110px;
+}
+.settle-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.secondary-btn, .settle-btn {
+  padding: 7px 12px; border-radius: 6px; cursor: pointer; font-weight: 600;
+  border: 1px solid var(--border); background: var(--surface); color: var(--text);
+}
+.settle-btn:hover { border-color: var(--gold); color: var(--gold); }
+
+.data-table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+.data-table th, .data-table td {
+  padding: 10px 12px; text-align: left; border-bottom: 1px solid var(--border);
+}
+.data-table th { color: var(--muted); font-weight: 600; }
+.profit-pos { color: var(--accent); font-weight: 700; }
+.profit-neg { color: var(--danger); font-weight: 700; }
+
+@media (max-width: 860px) {
+  .betting-grid { grid-template-columns: 1fr; }
+}
