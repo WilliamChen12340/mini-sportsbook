@@ -32,7 +32,13 @@ builder.Services.AddCors(options =>
 {
     options.AddPolicy("AllowFrontend", policy =>
     {
-        var origins = new[] { "http://localhost:5173", "http://127.0.0.1:5173", "http://localhost:8080" }
+        var origins = new[]
+            {
+                "http://localhost:5173",
+                "http://127.0.0.1:5173",
+                "http://localhost:8080",
+                "https://red-dune-0e15d3d00.6.azurestaticapps.net"
+            }
             .Concat(allowedOrigins)
             .Distinct()
             .ToArray();
