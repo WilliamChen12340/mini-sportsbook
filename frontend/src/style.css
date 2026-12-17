@@ -162,3 +162,24 @@ body {
 @media (max-width: 860px) {
   .betting-grid { grid-template-columns: 1fr; }
 }
+
+.app-footer {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 20px 28px 28px;
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+.app-footer a {
+  color: var(--muted);
+  text-decoration: none;
+  border-bottom: 1px dotted var(--border);
+  transition: color 0.15s ease, border-color 0.15s ease;
+}
+.app-footer a:hover {
+  color: var(--text);
+  border-bottom-color: var(--text);
+}
+.footer-sep { opacity: 0.5; }

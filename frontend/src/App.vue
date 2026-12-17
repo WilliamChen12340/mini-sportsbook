@@ -7,6 +7,9 @@ import AdminPanel from './components/AdminPanel.vue'
 
 const store = useSportsbookStore()
 const activeTab = ref('betting') // 'betting' | 'history' | 'admin'
+const apiOrigin = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:5050/api').replace(/\/api\/?$/, '')
+const swaggerUrl = `${apiOrigin}/swagger`
+const githubUrl = 'https://github.com/WilliamChen12340/mini-sportsbook'
 
 // Vue lifecycle hook: fetch initial markets & connect SignalR real-time hub on mount
 onMounted(() => {
@@ -109,5 +112,13 @@ onMounted(() => {
       <!-- Tab 3: Trader Console & Dapper Analytics Report -->
       <AdminPanel v-else />
     </main>
+
+    <footer class="app-footer">
+      <span>Demo environment · Simulated odds</span>
+      <span class="footer-sep">·</span>
+      <a :href="swaggerUrl" target="_blank" rel="noopener noreferrer">API Docs (Swagger)</a>
+      <span class="footer-sep">·</span>
+      <a :href="githubUrl" target="_blank" rel="noopener noreferrer">GitHub</a>
+    </footer>
   </div>
 </template>
