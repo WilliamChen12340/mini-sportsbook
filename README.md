@@ -1,7 +1,7 @@
 # Mini Sportsbook — Full-Stack Sports Betting & Settlement System
 
 - **Live Demo (Azure Static Web Apps)**: https://red-dune-0e15d3d00.6.azurestaticapps.net
-- **Backend API Swagger (Azure App Service)**: https://mini-sportsbook-api-wc-etckabb7gabhbnhc.eastasia-01.azurewebsites.net/swagger
+- **Backend API Swagger (Docker on Azure Container Apps)**: https://mini-sportsbook-api-aca.nicebeach-ab23da05.japaneast.azurecontainerapps.io/swagger
 
 A full-stack sportsbook application designed around **high-concurrency sports betting and ledger consistency**. It implements live match odds, bet placement, idempotency protection, optimistic concurrency control against overdrafts, trading/risk management controls (odds updates, market locking, demo reset), atomic batch settlement, and raw T-SQL analytics reporting.
 
@@ -14,7 +14,7 @@ A full-stack sportsbook application designed around **high-concurrency sports be
 | **Database** | **MS SQL (Azure SQL / SQL Server 2022)** | `DECIMAL(18,2)` financial precision, `rowversion` concurrency token, Unique Index idempotency key, composite index `IX_Bets_MatchId_Status` |
 | **Frontend** | **Vue 3 + HTML5 + CSS + JavaScript** | Composition API (`ref` / `computed` / `onMounted`), `props`/`emit`, Pinia state management, Axios client, SignalR live updates, 2-way (NBA) & 3-way (Football) markets |
 | **Testing & CI/CD** | **xUnit + GitHub Actions** | Automated unit/integration tests (SQLite in-memory) covering balance deduction, idempotency, market lock, 2-way validation & settlement before every deploy |
-| **Deployment** | **Microsoft Azure + Docker Compose** | Live on Azure Static Web Apps + Azure App Service + Azure SQL; local Docker Compose + Nginx reverse proxy (REST + WebSocket) |
+| **Deployment** | **Docker + Microsoft Azure** | Backend Docker image pushed to GHCR & deployed on Azure Container Apps; Vue 3 on Azure Static Web Apps; Azure SQL; local Docker Compose |
 
 ---
 
@@ -99,5 +99,5 @@ Deployed automatically via **GitHub Actions CI/CD** on push to `main`:
 | Component | Local Docker Compose | Live Azure Deployment |
 | :--- | :--- | :--- |
 | **Frontend SPA** | Nginx Container (`frontend`) | **Azure Static Web Apps** (Vue 3 + SPA routing) |
-| **Backend Web API** | ASP.NET Core Container (`backend`) | **Azure App Service (Linux, .NET 10 LTS)** |
+| **Backend Web API** | ASP.NET Core Container (`backend`) | **Azure Container Apps** (Docker image via GHCR, `.NET 10 LTS`) |
 | **Relational DB** | SQL Server 2022 Container (`mssql`) | **Azure SQL Database (Serverless)** with EF Core retry strategy |
