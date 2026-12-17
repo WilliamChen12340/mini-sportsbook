@@ -98,6 +98,9 @@ public class BettingService : IBettingService
             if (user.Balance < request.Stake)
                 throw new DomainException($"Insufficient balance. Available: ${user.Balance:N2}, Stake: ${request.Stake:N2}.");
 
+            if (normalizedSelection == "Draw" && match.DrawOdds <= 0m)
+                throw new DomainException("Draw is not available for 2-way markets.");
+
             var lockedOdds = normalizedSelection switch
             {
                 "Home" => match.HomeOdds,
@@ -155,7 +158,12 @@ public class BettingService : IBettingService
             throw new DomainException("Cannot update odds for a settled match.", StatusCodes.Status409Conflict);
 
         match.HomeOdds = request.HomeOdds;
-        match.DrawOdds = request.DrawOdds;
+        if (match.DrawOdds > 0m)
+        {
+            if (request.DrawOdds < 1.01m)
+                throw new DomainException("Draw odds must be at least 1.01 for 3-way markets.");
+            match.DrawOdds = request.DrawOdds;
+        }
         match.AwayOdds = request.AwayOdds;
 
         if (!string.IsNullOrWhiteSpace(request.Status))
@@ -191,6 +199,9 @@ public class BettingService : IBettingService
 
             if (match.Status == "Settled")
                 throw new DomainException("Match has already been settled.", StatusCodes.Status409Conflict);
+
+            if (normalizedResult == "Draw" && match.DrawOdds <= 0m)
+                throw new DomainException("Draw is not a valid settlement result for 2-way markets.");
 
             match.Status = "Settled";
             match.Result = normalizedResult;

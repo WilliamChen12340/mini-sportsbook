@@ -29,7 +29,7 @@ public record BetResponse(
 
 public record UpdateOddsRequest(
     [Range(1.01, 50.0)] decimal HomeOdds,
-    [Range(1.01, 50.0)] decimal DrawOdds,
+    [Range(0, 50.0)] decimal DrawOdds,
     [Range(1.01, 50.0)] decimal AwayOdds,
     string? Status
 );

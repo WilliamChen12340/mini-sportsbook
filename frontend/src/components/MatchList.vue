@@ -44,7 +44,10 @@ function statusLabel(status) {
           <strong>{{ match.awayTeam }}</strong>
         </div>
 
-        <div class="odds-grid">
+        <div
+          class="odds-grid"
+          :style="{ gridTemplateColumns: match.drawOdds > 0 ? 'repeat(3, 1fr)' : 'repeat(2, 1fr)' }"
+        >
           <button
             class="odds-btn"
             :class="{ active: isSelected(match.id, 'Home', selectedBet) }"
@@ -56,6 +59,7 @@ function statusLabel(status) {
           </button>
 
           <button
+            v-if="match.drawOdds > 0"
             class="odds-btn"
             :class="{ active: isSelected(match.id, 'Draw', selectedBet) }"
             :disabled="match.status !== 'Open'"

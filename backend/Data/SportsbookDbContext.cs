@@ -78,6 +78,7 @@ public static class DbSeeder
         if (!await db.Matches.AnyAsync())
         {
             db.Matches.AddRange(
+                // 2-way markets (NBA: Moneyline Home/Away only, DrawOdds = 0)
                 new Match
                 {
                     League = "NBA",
@@ -86,20 +87,21 @@ public static class DbSeeder
                     StartTime = DateTime.UtcNow.AddHours(2),
                     Status = "Open",
                     HomeOdds = 1.85m,
-                    DrawOdds = 12.50m,
-                    AwayOdds = 2.05m
+                    DrawOdds = 0m,
+                    AwayOdds = 1.98m
                 },
                 new Match
                 {
-                    League = "MLB",
-                    HomeTeam = "LA Dodgers",
-                    AwayTeam = "NY Yankees",
+                    League = "NBA",
+                    HomeTeam = "Boston Celtics",
+                    AwayTeam = "Milwaukee Bucks",
                     StartTime = DateTime.UtcNow.AddHours(4),
                     Status = "Open",
-                    HomeOdds = 1.72m,
-                    DrawOdds = 9.80m,
-                    AwayOdds = 2.25m
+                    HomeOdds = 1.68m,
+                    DrawOdds = 0m,
+                    AwayOdds = 2.20m
                 },
+                // 3-way markets (European Football: 1X2 Home/Draw/Away)
                 new Match
                 {
                     League = "Premier League",
@@ -113,14 +115,14 @@ public static class DbSeeder
                 },
                 new Match
                 {
-                    League = "CPBL",
-                    HomeTeam = "CTBC Brothers",
-                    AwayTeam = "Uni-Lions",
-                    StartTime = DateTime.UtcNow.AddHours(1),
+                    League = "La Liga",
+                    HomeTeam = "Real Madrid",
+                    AwayTeam = "FC Barcelona",
+                    StartTime = DateTime.UtcNow.AddHours(8),
                     Status = "Open",
-                    HomeOdds = 1.90m,
-                    DrawOdds = 10.00m,
-                    AwayOdds = 1.95m
+                    HomeOdds = 1.95m,
+                    DrawOdds = 3.60m,
+                    AwayOdds = 3.45m
                 }
             );
             await db.SaveChangesAsync();

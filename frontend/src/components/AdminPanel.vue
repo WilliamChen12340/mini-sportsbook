@@ -53,7 +53,7 @@ function saveOdds(matchId) {
               Home Odds
               <input v-model.number="drafts[match.id].homeOdds" type="number" step="0.05" min="1.01" />
             </label>
-            <label>
+            <label v-if="match.drawOdds > 0">
               Draw Odds
               <input v-model.number="drafts[match.id].drawOdds" type="number" step="0.05" min="1.01" />
             </label>
@@ -74,7 +74,7 @@ function saveOdds(matchId) {
           <div v-if="match.status !== 'Settled'" class="settle-row">
             <span class="hint">Settle & Payout:</span>
             <button class="settle-btn" @click="store.settleMatch(match.id, 'Home')">Home ({{ match.homeTeam }})</button>
-            <button class="settle-btn" @click="store.settleMatch(match.id, 'Draw')">Draw</button>
+            <button v-if="match.drawOdds > 0" class="settle-btn" @click="store.settleMatch(match.id, 'Draw')">Draw</button>
             <button class="settle-btn" @click="store.settleMatch(match.id, 'Away')">Away ({{ match.awayTeam }})</button>
           </div>
           <div v-else class="hint">
