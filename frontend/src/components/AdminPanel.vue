@@ -37,6 +37,7 @@ function saveOdds(matchId) {
     <section class="panel">
       <div class="panel-header">
         <h2>Trader Console (Odds / Lock Market / Settle)</h2>
+        <button class="secondary-btn" @click="store.resetDemo()">Reset Demo Data</button>
       </div>
 
       <div class="admin-list">

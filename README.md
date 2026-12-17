@@ -1,6 +1,9 @@
 # Mini Sportsbook — Full-Stack Sports Betting & Settlement System
 
-A modern full-stack sportsbook application designed around **high-concurrency sports betting and ledger consistency**. It implements live match odds, bet placement, idempotency protection, optimistic concurrency control against overdrafts, trading/risk management controls (odds updates & market locking), atomic batch settlement, and raw T-SQL analytics reporting.
+- **Live Demo (Azure Static Web Apps)**: https://red-dune-0e15d3d00.6.azurestaticapps.net
+- **Backend API Swagger (Azure App Service)**: https://mini-sportsbook-api-wc-etckabb7gabhbnhc.eastasia-01.azurewebsites.net/swagger
+
+A full-stack sportsbook application designed around **high-concurrency sports betting and ledger consistency**. It implements live match odds, bet placement, idempotency protection, optimistic concurrency control against overdrafts, trading/risk management controls (odds updates, market locking, demo reset), atomic batch settlement, and raw T-SQL analytics reporting.
 
 ## Tech Stack
 
@@ -83,17 +86,17 @@ npm run dev
 | `GET` | `/api/bets?userId=1` | List user's bet history |
 | `PUT` | `/api/admin/matches/{id}/odds` | Trader console: update odds or toggle `Open` / `Locked` status |
 | `POST` | `/api/admin/matches/{id}/settle` | Trader console: settle match and batch-credit winning payouts |
+| `POST` | `/api/admin/reset-demo` | Trader console: reset demo bets, restore $10,000 balance, and reopen all matches |
 | `GET` | `/api/reports/hot-matches` | Hot matches betting volume & house P&L report (Dapper raw T-SQL) |
 
 ---
 
-## Cloud Deployment Mapping (Azure / AWS)
+## Cloud Deployment (Live on Microsoft Azure)
 
-With multi-stage Dockerfiles already configured, each component maps cleanly to managed cloud services:
+Deployed automatically via **GitHub Actions CI/CD** on push to `main`:
 
-| Component | Local Docker Compose | Microsoft Azure | AWS |
-| :--- | :--- | :--- | :--- |
-| **Frontend SPA** | Nginx Container (`frontend`) | Azure Static Web Apps / Blob + CDN | S3 + CloudFront |
-| **Backend Web API** | ASP.NET Core Container (`backend`) | Azure App Service / Container Apps / AKS | AWS ECS (Fargate) / EKS |
-| **Relational DB** | SQL Server 2022 Container (`mssql`) | Azure SQL Database | Amazon RDS for SQL Server |
-| **Secrets & Config** | `.env` Environment Variables | Azure Key Vault | AWS Secrets Manager |
+| Component | Local Docker Compose | Live Azure Deployment |
+| :--- | :--- | :--- |
+| **Frontend SPA** | Nginx Container (`frontend`) | **Azure Static Web Apps** (Vue 3 + SPA routing) |
+| **Backend Web API** | ASP.NET Core Container (`backend`) | **Azure App Service (Linux, .NET 10 LTS)** |
+| **Relational DB** | SQL Server 2022 Container (`mssql`) | **Azure SQL Database (Serverless)** with EF Core retry strategy |

@@ -259,6 +259,37 @@ public class BettingService : IBettingService
         return rows.ToList();
     }
 
+    /// <summary>
+    /// Resets demo bets, restores DemoPlayer balance to $10,000, and re-seeds all 4 matches as Open.
+    /// </summary>
+    public async Task<object> ResetDemoDataAsync()
+    {
+        var strategy = _db.Database.CreateExecutionStrategy();
+        return await strategy.ExecuteAsync<object>(async () =>
+        {
+            await using var tx = await _db.Database.BeginTransactionAsync();
+
+            var allBets = await _db.Bets.ToListAsync();
+            _db.Bets.RemoveRange(allBets);
+
+            var allMatches = await _db.Matches.ToListAsync();
+            _db.Matches.RemoveRange(allMatches);
+
+            var demoUser = await _db.Users.FirstOrDefaultAsync(u => u.Id == 1)
+                ?? await _db.Users.FirstOrDefaultAsync();
+            if (demoUser is not null)
+            {
+                demoUser.Balance = 10000.00m;
+            }
+
+            await _db.SaveChangesAsync();
+            await DbSeeder.SeedAsync(_db);
+            await tx.CommitAsync();
+
+            return new { message = "Demo data reset successfully.", balance = 10000.00m };
+        });
+    }
+
     private static string NormalizeSelection(string selection) => selection.Trim().ToLowerInvariant() switch
     {
         "home" => "Home",

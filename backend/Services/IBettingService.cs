@@ -12,4 +12,5 @@ public interface IBettingService
     Task<Match> UpdateOddsAsync(int matchId, UpdateOddsRequest request);
     Task<object> SettleMatchAsync(int matchId, SettleMatchRequest request);
     Task<List<HotMatchReportDto>> GetHotMatchReportsAsync();
+    Task<object> ResetDemoDataAsync();
 }

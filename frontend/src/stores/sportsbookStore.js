@@ -115,6 +115,17 @@ export const useSportsbookStore = defineStore('sportsbook', () => {
     }
   }
 
+  async function resetDemo() {
+    try {
+      await sportsbookApi.resetDemo()
+      selectedBet.value = null
+      showToast('Demo data reset! Matches reopened & balance restored to $10,000.')
+      await refreshAll()
+    } catch (err) {
+      showToast(err.message, 'error')
+    }
+  }
+
   return {
     user,
     matches,
@@ -129,6 +140,7 @@ export const useSportsbookStore = defineStore('sportsbook', () => {
     submitBet,
     topUp,
     updateMatchOdds,
-    settleMatch
+    settleMatch,
+    resetDemo
   }
 })

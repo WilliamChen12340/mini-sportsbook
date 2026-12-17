@@ -21,7 +21,7 @@ onMounted(() => {
         <span class="logo-dot"></span>
         <div>
           <h1>Mini Sportsbook</h1>
-          <small>ASP.NET Core 8 · MSSQL · Vue 3</small>
+          <small>ASP.NET Core · Azure SQL · Vue 3</small>
         </div>
       </div>
 

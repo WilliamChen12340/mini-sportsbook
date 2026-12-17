@@ -24,5 +24,6 @@ export const sportsbookApi = {
   getUserBets: (userId = 1) => api.get('/bets', { params: { userId } }),
   updateOdds: (matchId, payload) => api.put(`/admin/matches/${matchId}/odds`, payload),
   settleMatch: (matchId, result) => api.post(`/admin/matches/${matchId}/settle`, { result }),
-  getHotMatchReports: () => api.get('/reports/hot-matches')
+  getHotMatchReports: () => api.get('/reports/hot-matches'),
+  resetDemo: () => api.post('/admin/reset-demo')
 }

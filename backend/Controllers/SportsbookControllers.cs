@@ -90,6 +90,14 @@ public class AdminController : ControllerBase
         var summary = await _bettingService.SettleMatchAsync(id, request);
         return Ok(summary);
     }
+
+    /// <summary>Reset demo data: clear bets, restore $10,000 balance, and reopen all 4 matches.</summary>
+    [HttpPost("/api/admin/reset-demo")]
+    public async Task<IActionResult> ResetDemo()
+    {
+        var result = await _bettingService.ResetDemoDataAsync();
+        return Ok(result);
+    }
 }
 
 [ApiController]
