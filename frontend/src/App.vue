@@ -32,7 +32,10 @@ onMounted(() => {
         <button :class="{ active: activeTab === 'history' }" @click="activeTab = 'history'">
           My Bets ({{ store.bets.length }})
         </button>
-        <button :class="{ active: activeTab === 'admin' }" @click="activeTab = 'admin'">
+        <button
+          :class="{ active: activeTab === 'admin' }"
+          @click="activeTab = 'admin'; store.refreshReports()"
+        >
           Trader Console &amp; Reports
         </button>
       </nav>
@@ -56,6 +59,7 @@ onMounted(() => {
         <MatchList
           :matches="store.matches"
           :selected-bet="store.selectedBet"
+          :loading="store.isLoading"
           @select-odds="store.selectOdds"
         />
         <BetSlip />

@@ -2,7 +2,8 @@
 // Parent-child communication: receive matches via defineProps and emit selection events via defineEmits
 defineProps({
   matches: { type: Array, required: true },
-  selectedBet: { type: Object, default: null }
+  selectedBet: { type: Object, default: null },
+  loading: { type: Boolean, default: false }
 })
 
 const emit = defineEmits(['select-odds'])
@@ -23,7 +24,11 @@ function statusLabel(status) {
       <span class="hint">Select odds to add to your Bet Slip</span>
     </div>
 
-    <div class="match-list">
+    <div v-if="loading && matches.length === 0" class="empty-slip">
+      Loading live markets... (Azure free tier may take ~10s on cold start)
+    </div>
+
+    <div v-else class="match-list">
       <article v-for="match in matches" :key="match.id" class="match-card">
         <div class="match-meta">
           <span class="league-badge">{{ match.league }}</span>

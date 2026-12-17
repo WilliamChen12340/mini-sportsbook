@@ -12,6 +12,7 @@ export const useSportsbookStore = defineStore('sportsbook', () => {
   const bets = ref([])
   const reports = ref([])
   const selectedBet = ref(null) // { match, selection, odds, label }
+  const isLoading = ref(false)
   const isSubmitting = ref(false)
   const toast = ref({ show: false, type: 'success', message: '' })
 
@@ -25,19 +26,28 @@ export const useSportsbookStore = defineStore('sportsbook', () => {
   }
 
   async function refreshAll() {
+    isLoading.value = true
     try {
-      const [userData, matchesData, betsData, reportsData] = await Promise.all([
+      const [userData, matchesData, betsData] = await Promise.all([
         sportsbookApi.getUser(1),
         sportsbookApi.getMatches(),
-        sportsbookApi.getUserBets(1),
-        sportsbookApi.getHotMatchReports()
+        sportsbookApi.getUserBets(1)
       ])
       user.value = userData
       matches.value = matchesData
       bets.value = betsData
-      reports.value = reportsData
     } catch (err) {
       showToast(`Failed to load data: ${err.message}`, 'error')
+    } finally {
+      isLoading.value = false
+    }
+  }
+
+  async function refreshReports() {
+    try {
+      reports.value = await sportsbookApi.getHotMatchReports()
+    } catch (err) {
+      showToast(`Failed to load reports: ${err.message}`, 'error')
     }
   }
 
@@ -97,7 +107,7 @@ export const useSportsbookStore = defineStore('sportsbook', () => {
     try {
       await sportsbookApi.updateOdds(matchId, payload)
       showToast(`Match #${matchId} odds updated`)
-      await refreshAll()
+      await Promise.all([refreshAll(), refreshReports()])
     } catch (err) {
       showToast(err.message, 'error')
     }
@@ -109,7 +119,7 @@ export const useSportsbookStore = defineStore('sportsbook', () => {
       showToast(
         `Settled! ${res.settledBets} bet(s) evaluated, ${res.wonBets} won, total payout $${Number(res.totalPayout).toLocaleString()}`
       )
-      await refreshAll()
+      await Promise.all([refreshAll(), refreshReports()])
     } catch (err) {
       showToast(err.message, 'error')
     }
@@ -120,7 +130,7 @@ export const useSportsbookStore = defineStore('sportsbook', () => {
       await sportsbookApi.resetDemo()
       selectedBet.value = null
       showToast('Demo data reset! Matches reopened & balance restored to $10,000.')
-      await refreshAll()
+      await Promise.all([refreshAll(), refreshReports()])
     } catch (err) {
       showToast(err.message, 'error')
     }
@@ -132,10 +142,12 @@ export const useSportsbookStore = defineStore('sportsbook', () => {
     bets,
     reports,
     selectedBet,
+    isLoading,
     isSubmitting,
     toast,
     showToast,
     refreshAll,
+    refreshReports,
     selectOdds,
     submitBet,
     topUp,
