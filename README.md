@@ -9,11 +9,12 @@ A full-stack sportsbook application designed around **high-concurrency sports be
 
 | Layer | Technology | Key Implementation Details |
 | :--- | :--- | :--- |
-| **Backend** | **C# / ASP.NET Core 8 Web API** | RESTful API, Scoped DI layered architecture, global exception & latency middleware, Swagger (OpenAPI), CORS |
-| **Data Access** | **EF Core 8 + Dapper** | Hybrid strategy: EF Core for ACID transactions, `RowVersion` optimistic concurrency & indexes; Dapper for raw T-SQL analytics |
-| **Database** | **MSSQL (SQL Server 2022)** | `DECIMAL(18,2)` financial precision, `rowversion` concurrency token, Unique Index idempotency key, composite index `IX_Bets_MatchId_Status` |
-| **Frontend** | **Vue 3 + HTML5 + CSS + JavaScript** | Composition API (`ref` / `computed` / `onMounted`), `props`/`emit` component communication, Pinia state management, Axios client |
-| **Deployment** | **Docker Compose + Nginx** | Multi-stage Dockerfiles, Nginx static SPA hosting & `/api/*` reverse proxy, one-command full-stack startup |
+| **Backend** | **C# / ASP.NET Core (.NET 10 LTS)** | RESTful API, SignalR real-time hub, Scoped DI layered architecture, global exception & latency middleware, Swagger (OpenAPI), CORS, `/health` probe |
+| **Data Access** | **EF Core + Dapper** | Hybrid strategy: EF Core for ACID transactions, `RowVersion` optimistic concurrency & indexes; Dapper for raw T-SQL analytics |
+| **Database** | **MS SQL (Azure SQL / SQL Server 2022)** | `DECIMAL(18,2)` financial precision, `rowversion` concurrency token, Unique Index idempotency key, composite index `IX_Bets_MatchId_Status` |
+| **Frontend** | **Vue 3 + HTML5 + CSS + JavaScript** | Composition API (`ref` / `computed` / `onMounted`), `props`/`emit`, Pinia state management, Axios client, SignalR live updates, 2-way (NBA) & 3-way (Football) markets |
+| **Testing & CI/CD** | **xUnit + GitHub Actions** | Automated unit/integration tests (SQLite in-memory) covering balance deduction, idempotency, market lock, 2-way validation & settlement before every deploy |
+| **Deployment** | **Microsoft Azure + Docker Compose** | Live on Azure Static Web Apps + Azure App Service + Azure SQL; local Docker Compose + Nginx reverse proxy (REST + WebSocket) |
 
 ---
 

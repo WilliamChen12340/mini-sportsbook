@@ -127,8 +127,25 @@ public class BettingService : IBettingService
             };
 
             _db.Bets.Add(bet);
-            await _db.SaveChangesAsync();
-            await tx.CommitAsync();
+            try
+            {
+                await _db.SaveChangesAsync();
+                await tx.CommitAsync();
+            }
+            catch (DbUpdateException ex) when (ex is not DbUpdateConcurrencyException)
+            {
+                // Handle concurrent duplicate IdempotencyKey race condition gracefully instead of returning 500
+                await tx.RollbackAsync();
+                var concurrentBet = await _db.Bets
+                    .AsNoTracking()
+                    .Include(b => b.Match)
+                    .FirstOrDefaultAsync(b => b.IdempotencyKey == request.IdempotencyKey);
+
+                if (concurrentBet is not null)
+                    return ToBetResponse(concurrentBet);
+
+                throw;
+            }
 
             bet.Match = match;
             return ToBetResponse(bet);
