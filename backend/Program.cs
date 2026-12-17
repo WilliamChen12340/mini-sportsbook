@@ -1,12 +1,14 @@
 using Microsoft.EntityFrameworkCore;
 using MiniSportsbook.Api.Data;
+using MiniSportsbook.Api.Hubs;
 using MiniSportsbook.Api.Middleware;
 using MiniSportsbook.Api.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// 1. Register Controllers and Swagger (OpenAPI documentation)
+// 1. Register Controllers, SignalR (real-time push), and Swagger (OpenAPI documentation)
 builder.Services.AddControllers();
+builder.Services.AddSignalR();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 
@@ -45,7 +47,8 @@ builder.Services.AddCors(options =>
 
         policy.WithOrigins(origins)
               .AllowAnyHeader()
-              .AllowAnyMethod();
+              .AllowAnyMethod()
+              .AllowCredentials();
     });
 });
 
@@ -83,6 +86,7 @@ if (app.Environment.IsDevelopment() || builder.Configuration.GetValue<bool>("Ena
 
 app.UseCors("AllowFrontend");
 app.MapGet("/health", () => Results.Ok(new { status = "ok", timestamp = DateTime.UtcNow }));
+app.MapHub<SportsbookHub>("/hubs/sportsbook");
 app.MapControllers();
 
 app.Run();

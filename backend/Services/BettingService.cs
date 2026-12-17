@@ -1,7 +1,9 @@
 using Dapper;
+using Microsoft.AspNetCore.SignalR;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using MiniSportsbook.Api.Data;
+using MiniSportsbook.Api.Hubs;
 using MiniSportsbook.Api.Middleware;
 using MiniSportsbook.Api.Models;
 
@@ -18,11 +20,13 @@ public class BettingService : IBettingService
     };
 
     private readonly SportsbookDbContext _db;
+    private readonly IHubContext<SportsbookHub> _hub;
     private readonly string _connectionString;
 
-    public BettingService(SportsbookDbContext db, IConfiguration configuration)
+    public BettingService(SportsbookDbContext db, IConfiguration configuration, IHubContext<SportsbookHub> hub)
     {
         _db = db;
+        _hub = hub;
         _connectionString = configuration.GetConnectionString("DefaultConnection")
             ?? throw new InvalidOperationException("Missing DefaultConnection string.");
     }
@@ -162,6 +166,7 @@ public class BettingService : IBettingService
         }
 
         await _db.SaveChangesAsync();
+        await _hub.Clients.All.SendAsync("MarketUpdated", match);
         return match;
     }
 
@@ -222,7 +227,7 @@ public class BettingService : IBettingService
             await _db.SaveChangesAsync();
             await tx.CommitAsync();
 
-            return new
+            var summary = new
             {
                 matchId = match.Id,
                 result = normalizedResult,
@@ -230,6 +235,9 @@ public class BettingService : IBettingService
                 wonBets = wonCount,
                 totalPayout
             };
+
+            await _hub.Clients.All.SendAsync("MatchSettled", summary);
+            return summary;
         });
     }
 
@@ -286,6 +294,7 @@ public class BettingService : IBettingService
             await DbSeeder.SeedAsync(_db);
             await tx.CommitAsync();
 
+            await _hub.Clients.All.SendAsync("DemoReset");
             return new { message = "Demo data reset successfully.", balance = 10000.00m };
         });
     }

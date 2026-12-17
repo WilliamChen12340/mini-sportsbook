@@ -8,9 +8,10 @@ import AdminPanel from './components/AdminPanel.vue'
 const store = useSportsbookStore()
 const activeTab = ref('betting') // 'betting' | 'history' | 'admin'
 
-// Vue lifecycle hook: fetch initial markets, wallet balance, bets, and reports on mount
+// Vue lifecycle hook: fetch initial markets & connect SignalR real-time hub on mount
 onMounted(() => {
   store.refreshAll()
+  store.connectLiveUpdates()
 })
 </script>
 
@@ -21,7 +22,10 @@ onMounted(() => {
         <span class="logo-dot"></span>
         <div>
           <h1>Mini Sportsbook</h1>
-          <small>ASP.NET Core · Azure SQL · Vue 3</small>
+          <small>
+            ASP.NET Core · Azure SQL · Vue 3 · SignalR
+            <span v-if="store.isLiveConnected"> (Live)</span>
+          </small>
         </div>
       </div>
 

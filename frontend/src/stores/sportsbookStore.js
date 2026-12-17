@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
+import { HubConnectionBuilder, LogLevel } from '@microsoft/signalr'
 import { sportsbookApi } from '../api/sportsbookApi'
 
 /**
@@ -14,7 +15,83 @@ export const useSportsbookStore = defineStore('sportsbook', () => {
   const selectedBet = ref(null) // { match, selection, odds, label }
   const isLoading = ref(false)
   const isSubmitting = ref(false)
+  const isLiveConnected = ref(false)
   const toast = ref({ show: false, type: 'success', message: '' })
+
+  let hubConnection = null
+
+  function getHubUrl() {
+    const apiBase = import.meta.env.VITE_API_BASE_URL || 'http://localhost:5050/api'
+    return `${apiBase.replace(/\/api\/?$/, '')}/hubs/sportsbook`
+  }
+
+  async function connectLiveUpdates() {
+    if (hubConnection) return
+
+    hubConnection = new HubConnectionBuilder()
+      .withUrl(getHubUrl())
+      .withAutomaticReconnect()
+      .configureLogging(LogLevel.Warning)
+      .build()
+
+    hubConnection.on('MarketUpdated', (updatedMatch) => {
+      const idx = matches.value.findIndex((m) => m.id === updatedMatch.id)
+      if (idx !== -1) {
+        matches.value[idx] = updatedMatch
+      }
+
+      if (selectedBet.value?.match?.id === updatedMatch.id) {
+        if (updatedMatch.status !== 'Open') {
+          selectedBet.value = null
+          showToast(`Market locked: ${updatedMatch.homeTeam} vs ${updatedMatch.awayTeam}`, 'error')
+        } else {
+          const oddsMap = {
+            Home: updatedMatch.homeOdds,
+            Draw: updatedMatch.drawOdds,
+            Away: updatedMatch.awayOdds
+          }
+          selectedBet.value = {
+            ...selectedBet.value,
+            match: updatedMatch,
+            odds: oddsMap[selectedBet.value.selection]
+          }
+          showToast(`Live odds updated: ${updatedMatch.homeTeam} vs ${updatedMatch.awayTeam}`)
+        }
+      } else {
+        showToast(`Live update: ${updatedMatch.homeTeam} vs ${updatedMatch.awayTeam} (${updatedMatch.status})`)
+      }
+    })
+
+    hubConnection.on('MatchSettled', () => {
+      refreshAll()
+      showToast('Match settled! Balances and results updated live.')
+    })
+
+    hubConnection.on('DemoReset', () => {
+      selectedBet.value = null
+      refreshAll()
+      showToast('Demo data reset live.')
+    })
+
+    hubConnection.onreconnecting(() => {
+      isLiveConnected.value = false
+    })
+
+    hubConnection.onreconnected(() => {
+      isLiveConnected.value = true
+    })
+
+    hubConnection.onclose(() => {
+      isLiveConnected.value = false
+    })
+
+    try {
+      await hubConnection.start()
+      isLiveConnected.value = true
+    } catch {
+      isLiveConnected.value = false
+    }
+  }
 
   let toastTimer = null
   function showToast(message, type = 'success') {
@@ -144,8 +221,10 @@ export const useSportsbookStore = defineStore('sportsbook', () => {
     selectedBet,
     isLoading,
     isSubmitting,
+    isLiveConnected,
     toast,
     showToast,
+    connectLiveUpdates,
     refreshAll,
     refreshReports,
     selectOdds,
