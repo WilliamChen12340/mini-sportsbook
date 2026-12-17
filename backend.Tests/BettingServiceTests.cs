@@ -1,0 +1,207 @@
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.SignalR;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using MiniSportsbook.Api.Data;
+using MiniSportsbook.Api.Hubs;
+using MiniSportsbook.Api.Middleware;
+using MiniSportsbook.Api.Models;
+using MiniSportsbook.Api.Services;
+using Xunit;
+
+namespace MiniSportsbook.Tests;
+
+public class BettingServiceTests : IDisposable
+{
+    private readonly SqliteConnection _connection;
+    private readonly TestSportsbookDbContext _db;
+    private readonly BettingService _service;
+
+    public BettingServiceTests()
+    {
+        // SQLite in-memory database supports real relational ACID transactions & unique indexes
+        _connection = new SqliteConnection("DataSource=:memory:");
+        _connection.Open();
+
+        var options = new DbContextOptionsBuilder<SportsbookDbContext>()
+            .UseSqlite(_connection)
+            .Options;
+
+        _db = new TestSportsbookDbContext(options);
+        _db.Database.EnsureCreated();
+        DbSeeder.SeedAsync(_db).GetAwaiter().GetResult();
+
+        var config = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["ConnectionStrings:DefaultConnection"] = "DataSource=:memory:"
+            })
+            .Build();
+
+        _service = new BettingService(_db, config, new FakeHubContext());
+    }
+
+    public void Dispose()
+    {
+        _db.Dispose();
+        _connection.Dispose();
+    }
+
+    [Fact]
+    public async Task PlaceBet_ValidBet_DeductsBalanceAndLocksOdds()
+    {
+        var nbaMatch = await _db.Matches.FirstAsync(m => m.League == "NBA");
+
+        var bet = await _service.PlaceBetAsync(new PlaceBetRequest(
+            UserId: 1,
+            MatchId: nbaMatch.Id,
+            Selection: "Home",
+            Stake: 500.00m,
+            IdempotencyKey: "test-key-001"
+        ));
+
+        Assert.Equal("Pending", bet.Status);
+        Assert.Equal(nbaMatch.HomeOdds, bet.LockedOdds);
+        Assert.Equal(Math.Round(500.00m * nbaMatch.HomeOdds, 2, MidpointRounding.AwayFromZero), bet.PotentialPayout);
+
+        var user = await _service.GetUserAsync(1);
+        Assert.Equal(9500.00m, user.Balance);
+    }
+
+    [Fact]
+    public async Task PlaceBet_DuplicateIdempotencyKey_ReturnsExistingBetWithoutDoubleCharging()
+    {
+        var match = await _db.Matches.FirstAsync(m => m.League == "Premier League");
+        var request = new PlaceBetRequest(1, match.Id, "Home", 1000.00m, "dup-key-001");
+
+        var first = await _service.PlaceBetAsync(request);
+        var second = await _service.PlaceBetAsync(request);
+
+        Assert.Equal(first.Id, second.Id);
+        var user = await _service.GetUserAsync(1);
+        Assert.Equal(9000.00m, user.Balance);
+        Assert.Equal(1, await _db.Bets.CountAsync());
+    }
+
+    [Fact]
+    public async Task PlaceBet_InsufficientBalance_ThrowsDomainException()
+    {
+        var match = await _db.Matches.FirstAsync();
+
+        var ex = await Assert.ThrowsAsync<DomainException>(() =>
+            _service.PlaceBetAsync(new PlaceBetRequest(1, match.Id, "Home", 25000.00m, "overdraft-key")));
+
+        Assert.Contains("Insufficient balance", ex.Message);
+        Assert.Equal(0, await _db.Bets.CountAsync());
+    }
+
+    [Fact]
+    public async Task PlaceBet_LockedMarket_ThrowsConflictException()
+    {
+        var match = await _db.Matches.FirstAsync(m => m.League == "Premier League");
+        await _service.UpdateOddsAsync(match.Id, new UpdateOddsRequest(2.10m, 3.40m, 3.15m, "Locked"));
+
+        var ex = await Assert.ThrowsAsync<DomainException>(() =>
+            _service.PlaceBetAsync(new PlaceBetRequest(1, match.Id, "Home", 100.00m, "locked-key")));
+
+        Assert.Equal(StatusCodes.Status409Conflict, ex.StatusCode);
+    }
+
+    [Fact]
+    public async Task PlaceBet_DrawOnTwoWayNbaMarket_ThrowsDomainException()
+    {
+        var nbaMatch = await _db.Matches.FirstAsync(m => m.League == "NBA");
+
+        var ex = await Assert.ThrowsAsync<DomainException>(() =>
+            _service.PlaceBetAsync(new PlaceBetRequest(1, nbaMatch.Id, "Draw", 100.00m, "nba-draw-key")));
+
+        Assert.Contains("2-way", ex.Message);
+    }
+
+    [Fact]
+    public async Task SettleMatch_CreditsWinnersAndRejectsDuplicateSettlement()
+    {
+        var match = await _db.Matches.FirstAsync(m => m.League == "Premier League");
+
+        var winningBet = await _service.PlaceBetAsync(new PlaceBetRequest(1, match.Id, "Home", 1000.00m, "win-key"));
+        var losingBet = await _service.PlaceBetAsync(new PlaceBetRequest(1, match.Id, "Away", 500.00m, "lose-key"));
+
+        // Balance after staking 1000 + 500 = 8500
+        await _service.SettleMatchAsync(match.Id, new SettleMatchRequest("Home"));
+
+        var user = await _service.GetUserAsync(1);
+        Assert.Equal(8500.00m + winningBet.PotentialPayout, user.Balance);
+
+        var bets = await _service.GetUserBetsAsync(1);
+        Assert.Equal("Won", bets.Single(b => b.Id == winningBet.Id).Status);
+        Assert.Equal("Lost", bets.Single(b => b.Id == losingBet.Id).Status);
+
+        // Settling the same match again must fail with 409 Conflict
+        var dupEx = await Assert.ThrowsAsync<DomainException>(() =>
+            _service.SettleMatchAsync(match.Id, new SettleMatchRequest("Home")));
+        Assert.Equal(StatusCodes.Status409Conflict, dupEx.StatusCode);
+    }
+
+    [Fact]
+    public async Task ResetDemoData_RestoresBalanceAndSeedsInSeasonMarkets()
+    {
+        var match = await _db.Matches.FirstAsync(m => m.League == "NBA");
+        await _service.PlaceBetAsync(new PlaceBetRequest(1, match.Id, "Home", 2000.00m, "pre-reset-key"));
+
+        await _service.ResetDemoDataAsync();
+
+        var user = await _service.GetUserAsync(1);
+        var matches = await _service.GetMatchesAsync();
+
+        Assert.Equal(10000.00m, user.Balance);
+        Assert.Equal(0, await _db.Bets.CountAsync());
+        Assert.Equal(4, matches.Count);
+        Assert.Equal(2, matches.Count(m => m.DrawOdds == 0m)); // 2-way NBA
+        Assert.Equal(2, matches.Count(m => m.DrawOdds > 0m));  // 3-way European Football
+    }
+}
+
+/// <summary>
+/// Test-only DbContext subclass that adapts SQL Server's auto-generated rowversion column for SQLite.
+/// </summary>
+internal sealed class TestSportsbookDbContext : SportsbookDbContext
+{
+    public TestSportsbookDbContext(DbContextOptions<SportsbookDbContext> options) : base(options) { }
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        base.OnModelCreating(modelBuilder);
+        modelBuilder.Entity<User>().Property(u => u.RowVersion).ValueGeneratedNever();
+        modelBuilder.Entity<Match>().Property(m => m.RowVersion).ValueGeneratedNever();
+    }
+}
+
+/// <summary>
+/// Lightweight no-op SignalR hub context for unit tests.
+/// </summary>
+internal sealed class FakeHubContext : IHubContext<SportsbookHub>
+{
+    public IHubClients Clients { get; } = new FakeHubClients();
+    public IGroupManager Groups => throw new NotImplementedException();
+
+    private sealed class FakeHubClients : IHubClients
+    {
+        private static readonly IClientProxy NoOpProxy = new FakeClientProxy();
+        public IClientProxy All => NoOpProxy;
+        public IClientProxy AllExcept(IReadOnlyList<string> excludedConnectionIds) => NoOpProxy;
+        public IClientProxy Client(string connectionId) => NoOpProxy;
+        public IClientProxy Clients(IReadOnlyList<string> connectionIds) => NoOpProxy;
+        public IClientProxy Group(string groupName) => NoOpProxy;
+        public IClientProxy GroupExcept(string groupName, IReadOnlyList<string> excludedConnectionIds) => NoOpProxy;
+        public IClientProxy Groups(IReadOnlyList<string> groupNames) => NoOpProxy;
+        public IClientProxy User(string userId) => NoOpProxy;
+        public IClientProxy Users(IReadOnlyList<string> userIds) => NoOpProxy;
+    }
+
+    private sealed class FakeClientProxy : IClientProxy
+    {
+        public Task SendCoreAsync(string method, object?[] args, CancellationToken cancellationToken = default)
+            => Task.CompletedTask;
+    }
+}

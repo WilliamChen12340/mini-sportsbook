@@ -26,6 +26,9 @@ jobs:
       - name: Build with dotnet
         run: dotnet build backend/MiniSportsbook.Api.csproj --configuration Release
 
+      - name: Run xUnit tests
+        run: dotnet test backend.Tests/MiniSportsbook.Tests.csproj --configuration Release --verbosity normal
+
       - name: dotnet publish
         run: dotnet publish backend/MiniSportsbook.Api.csproj -c Release -o ${{env.DOTNET_ROOT}}/myapp
 
