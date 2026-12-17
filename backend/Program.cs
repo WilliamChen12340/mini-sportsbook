@@ -11,18 +11,33 @@ builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 
 // 2. Register EF Core DbContext (Scoped lifetime: one instance per HTTP request)
+// EnableRetryOnFailure handles transient errors (e.g., Azure SQL Serverless auto-resume)
 builder.Services.AddDbContext<SportsbookDbContext>(options =>
-    options.UseSqlServer(builder.Configuration.GetConnectionString("DefaultConnection")));
+    options.UseSqlServer(
+        builder.Configuration.GetConnectionString("DefaultConnection"),
+        sqlOptions => sqlOptions.EnableRetryOnFailure(
+            maxRetryCount: 5,
+            maxRetryDelay: TimeSpan.FromSeconds(10),
+            errorNumbersToAdd: null)));
 
 // 3. Register business logic service via Scoped DI for testability and decoupling
 builder.Services.AddScoped<IBettingService, BettingService>();
 
-// 4. Configure CORS to allow Vue dev server origins
+// 4. Configure CORS to allow local dev servers and configured production origins (e.g., Azure Static Web Apps)
+var allowedOrigins = builder.Configuration["AllowedOrigins"]
+    ?.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+    ?? Array.Empty<string>();
+
 builder.Services.AddCors(options =>
 {
     options.AddPolicy("AllowFrontend", policy =>
     {
-        policy.WithOrigins("http://localhost:5173", "http://127.0.0.1:5173", "http://localhost:8080")
+        var origins = new[] { "http://localhost:5173", "http://127.0.0.1:5173", "http://localhost:8080" }
+            .Concat(allowedOrigins)
+            .Distinct()
+            .ToArray();
+
+        policy.WithOrigins(origins)
               .AllowAnyHeader()
               .AllowAnyMethod();
     });
@@ -54,7 +69,7 @@ using (var scope = app.Services.CreateScope())
 // 6. Middleware pipeline (outermost to innermost)
 app.UseMiddleware<GlobalExceptionMiddleware>();
 
-if (app.Environment.IsDevelopment())
+if (app.Environment.IsDevelopment() || builder.Configuration.GetValue<bool>("EnableSwagger", true))
 {
     app.UseSwagger();
     app.UseSwaggerUI();

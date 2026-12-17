@@ -74,54 +74,58 @@ public class BettingService : IBettingService
         if (existingBet is not null)
             return ToBetResponse(existingBet);
 
-        // 2. Explicit DB transaction: ensures balance deduction and bet insertion succeed or roll back atomically.
-        await using var tx = await _db.Database.BeginTransactionAsync();
-
-        var match = await _db.Matches.FirstOrDefaultAsync(m => m.Id == request.MatchId);
-        if (match is null)
-            throw new DomainException($"Match not found (ID: {request.MatchId}).", StatusCodes.Status404NotFound);
-
-        if (!string.Equals(match.Status, "Open", StringComparison.OrdinalIgnoreCase))
-            throw new DomainException($"Match is currently '{match.Status}' and not accepting bets.", StatusCodes.Status409Conflict);
-
-        var user = await _db.Users.FirstOrDefaultAsync(u => u.Id == request.UserId);
-        if (user is null)
-            throw new DomainException($"User not found (ID: {request.UserId}).", StatusCodes.Status404NotFound);
-
-        if (user.Balance < request.Stake)
-            throw new DomainException($"Insufficient balance. Available: ${user.Balance:N2}, Stake: ${request.Stake:N2}.");
-
-        var lockedOdds = normalizedSelection switch
+        // 2. Explicit DB transaction inside EF Core ExecutionStrategy (compatible with EnableRetryOnFailure for Azure SQL).
+        var strategy = _db.Database.CreateExecutionStrategy();
+        return await strategy.ExecuteAsync(async () =>
         {
-            "Home" => match.HomeOdds,
-            "Draw" => match.DrawOdds,
-            "Away" => match.AwayOdds,
-            _ => throw new DomainException("Invalid selection.")
-        };
+            await using var tx = await _db.Database.BeginTransactionAsync();
 
-        // 3. Deduct balance & create bet (EF Core checks User.RowVersion on UPDATE for optimistic locking).
-        user.Balance -= request.Stake;
+            var match = await _db.Matches.FirstOrDefaultAsync(m => m.Id == request.MatchId);
+            if (match is null)
+                throw new DomainException($"Match not found (ID: {request.MatchId}).", StatusCodes.Status404NotFound);
 
-        var bet = new Bet
-        {
-            UserId = user.Id,
-            MatchId = match.Id,
-            Selection = normalizedSelection,
-            Stake = request.Stake,
-            LockedOdds = lockedOdds,
-            PotentialPayout = Math.Round(request.Stake * lockedOdds, 2, MidpointRounding.AwayFromZero),
-            ActualPayout = 0m,
-            Status = "Pending",
-            IdempotencyKey = request.IdempotencyKey,
-            CreatedAt = DateTime.UtcNow
-        };
+            if (!string.Equals(match.Status, "Open", StringComparison.OrdinalIgnoreCase))
+                throw new DomainException($"Match is currently '{match.Status}' and not accepting bets.", StatusCodes.Status409Conflict);
 
-        _db.Bets.Add(bet);
-        await _db.SaveChangesAsync();
-        await tx.CommitAsync();
+            var user = await _db.Users.FirstOrDefaultAsync(u => u.Id == request.UserId);
+            if (user is null)
+                throw new DomainException($"User not found (ID: {request.UserId}).", StatusCodes.Status404NotFound);
 
-        bet.Match = match;
-        return ToBetResponse(bet);
+            if (user.Balance < request.Stake)
+                throw new DomainException($"Insufficient balance. Available: ${user.Balance:N2}, Stake: ${request.Stake:N2}.");
+
+            var lockedOdds = normalizedSelection switch
+            {
+                "Home" => match.HomeOdds,
+                "Draw" => match.DrawOdds,
+                "Away" => match.AwayOdds,
+                _ => throw new DomainException("Invalid selection.")
+            };
+
+            // 3. Deduct balance & create bet (EF Core checks User.RowVersion on UPDATE for optimistic locking).
+            user.Balance -= request.Stake;
+
+            var bet = new Bet
+            {
+                UserId = user.Id,
+                MatchId = match.Id,
+                Selection = normalizedSelection,
+                Stake = request.Stake,
+                LockedOdds = lockedOdds,
+                PotentialPayout = Math.Round(request.Stake * lockedOdds, 2, MidpointRounding.AwayFromZero),
+                ActualPayout = 0m,
+                Status = "Pending",
+                IdempotencyKey = request.IdempotencyKey,
+                CreatedAt = DateTime.UtcNow
+            };
+
+            _db.Bets.Add(bet);
+            await _db.SaveChangesAsync();
+            await tx.CommitAsync();
+
+            bet.Match = match;
+            return ToBetResponse(bet);
+        });
     }
 
     public async Task<List<BetResponse>> GetUserBetsAsync(int userId)
@@ -171,58 +175,62 @@ public class BettingService : IBettingService
 
         var normalizedResult = NormalizeSelection(request.Result);
 
-        await using var tx = await _db.Database.BeginTransactionAsync();
-
-        var match = await _db.Matches.FirstOrDefaultAsync(m => m.Id == matchId);
-        if (match is null)
-            throw new DomainException($"Match not found (ID: {matchId}).", StatusCodes.Status404NotFound);
-
-        if (match.Status == "Settled")
-            throw new DomainException("Match has already been settled.", StatusCodes.Status409Conflict);
-
-        match.Status = "Settled";
-        match.Result = normalizedResult;
-
-        // Leverages composite index (MatchId, Status) for Index Seek and Include(b => b.User) to avoid N+1 queries.
-        var pendingBets = await _db.Bets
-            .Include(b => b.User)
-            .Where(b => b.MatchId == matchId && b.Status == "Pending")
-            .ToListAsync();
-
-        int wonCount = 0;
-        decimal totalPayout = 0m;
-
-        foreach (var bet in pendingBets)
+        var strategy = _db.Database.CreateExecutionStrategy();
+        return await strategy.ExecuteAsync<object>(async () =>
         {
-            if (bet.Selection == normalizedResult)
+            await using var tx = await _db.Database.BeginTransactionAsync();
+
+            var match = await _db.Matches.FirstOrDefaultAsync(m => m.Id == matchId);
+            if (match is null)
+                throw new DomainException($"Match not found (ID: {matchId}).", StatusCodes.Status404NotFound);
+
+            if (match.Status == "Settled")
+                throw new DomainException("Match has already been settled.", StatusCodes.Status409Conflict);
+
+            match.Status = "Settled";
+            match.Result = normalizedResult;
+
+            // Leverages composite index (MatchId, Status) for Index Seek and Include(b => b.User) to avoid N+1 queries.
+            var pendingBets = await _db.Bets
+                .Include(b => b.User)
+                .Where(b => b.MatchId == matchId && b.Status == "Pending")
+                .ToListAsync();
+
+            int wonCount = 0;
+            decimal totalPayout = 0m;
+
+            foreach (var bet in pendingBets)
             {
-                bet.Status = "Won";
-                bet.ActualPayout = bet.PotentialPayout;
-                if (bet.User is not null)
+                if (bet.Selection == normalizedResult)
                 {
-                    bet.User.Balance += bet.PotentialPayout;
+                    bet.Status = "Won";
+                    bet.ActualPayout = bet.PotentialPayout;
+                    if (bet.User is not null)
+                    {
+                        bet.User.Balance += bet.PotentialPayout;
+                    }
+                    wonCount++;
+                    totalPayout += bet.PotentialPayout;
                 }
-                wonCount++;
-                totalPayout += bet.PotentialPayout;
+                else
+                {
+                    bet.Status = "Lost";
+                    bet.ActualPayout = 0m;
+                }
             }
-            else
+
+            await _db.SaveChangesAsync();
+            await tx.CommitAsync();
+
+            return new
             {
-                bet.Status = "Lost";
-                bet.ActualPayout = 0m;
-            }
-        }
-
-        await _db.SaveChangesAsync();
-        await tx.CommitAsync();
-
-        return new
-        {
-            matchId = match.Id,
-            result = normalizedResult,
-            settledBets = pendingBets.Count,
-            wonBets = wonCount,
-            totalPayout
-        };
+                matchId = match.Id,
+                result = normalizedResult,
+                settledBets = pendingBets.Count,
+                wonBets = wonCount,
+                totalPayout
+            };
+        });
     }
 
     /// <summary>
