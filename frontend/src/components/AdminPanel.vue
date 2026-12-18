@@ -34,6 +34,10 @@ function saveOdds(matchId) {
 
 <template>
   <div class="admin-layout">
+    <div class="demo-rbac-banner">
+      <strong>Admin / Trader View (Demo Mode)</strong> — Direct role switch is enabled so reviewers can test live odds updates, market locking, and settlement without logging in. In production, back-office routes are isolated on an internal network and enforced via JWT + RBAC (<code>[Authorize(Roles = "Trader,Admin")]</code>).
+    </div>
+
     <section class="panel">
       <div class="panel-header">
         <h2>Trader Console (Odds / Lock Market / Settle)</h2>

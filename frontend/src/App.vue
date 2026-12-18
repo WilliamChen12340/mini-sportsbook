@@ -33,12 +33,15 @@ onMounted(() => {
       </div>
 
       <nav class="tabs">
+        <span class="role-tag player">Player</span>
         <button :class="{ active: activeTab === 'betting' }" @click="activeTab = 'betting'">
           Markets
         </button>
         <button :class="{ active: activeTab === 'history' }" @click="activeTab = 'history'">
           My Bets ({{ store.bets.length }})
         </button>
+        <span class="tab-divider" aria-hidden="true"></span>
+        <span class="role-tag admin">Admin Demo</span>
         <button
           :class="{ active: activeTab === 'admin' }"
           @click="activeTab = 'admin'; store.refreshReports()"
