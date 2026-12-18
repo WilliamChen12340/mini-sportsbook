@@ -1,12 +1,32 @@
 <script setup>
+import { ref, watch, onUnmounted } from 'vue'
+
 // Parent-child communication: receive matches via defineProps and emit selection events via defineEmits
-defineProps({
+const props = defineProps({
   matches: { type: Array, required: true },
   selectedBet: { type: Object, default: null },
   loading: { type: Boolean, default: false }
 })
 
 const emit = defineEmits(['select-odds'])
+const elapsedSec = ref(0)
+let timer = null
+
+watch(
+  () => props.loading,
+  (isLoading) => {
+    clearInterval(timer)
+    if (isLoading) {
+      elapsedSec.value = 0
+      timer = setInterval(() => {
+        elapsedSec.value += 1
+      }, 1000)
+    }
+  },
+  { immediate: true }
+)
+
+onUnmounted(() => clearInterval(timer))
 
 function isSelected(matchId, selection, selectedBet) {
   return selectedBet?.match?.id === matchId && selectedBet?.selection === selection
@@ -24,8 +44,14 @@ function statusLabel(status) {
       <span class="hint">Select odds to add to your Bet Slip</span>
     </div>
 
-    <div v-if="loading && matches.length === 0" class="empty-slip">
-      Waking up Azure SQL (free tier) &amp; loading live markets... (~15–35s on first visit after idle)
+    <div v-if="loading && matches.length === 0" class="loading-box">
+      <div class="loading-text">
+        Waking up Azure SQL (free tier) &amp; loading live markets... ({{ elapsedSec }}s)
+      </div>
+      <div class="progress-track">
+        <div class="progress-bar"></div>
+      </div>
+      <small class="hint">First visit after 1h idle may take ~15–35s to resume the database</small>
     </div>
 
     <div v-else class="match-list">
