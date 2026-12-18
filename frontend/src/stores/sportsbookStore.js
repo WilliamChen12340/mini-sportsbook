@@ -15,8 +15,23 @@ export const useSportsbookStore = defineStore('sportsbook', () => {
   const selectedBet = ref(null) // { match, selection, odds, label }
   const isLoading = ref(false)
   const isSubmitting = ref(false)
+  const isDbWakingUp = ref(false)
   const isLiveConnected = ref(false)
   const toast = ref({ show: false, type: 'success', message: '' })
+
+  async function withSlowDbNotice(action) {
+    let noticeTimer = setTimeout(() => {
+      isDbWakingUp.value = true
+      showToast('Waking up Azure SQL Serverless (free tier), please wait ~15-30s...', 'success')
+    }, 2500)
+
+    try {
+      return await action()
+    } finally {
+      clearTimeout(noticeTimer)
+      isDbWakingUp.value = false
+    }
+  }
 
   let hubConnection = null
 
@@ -157,13 +172,15 @@ export const useSportsbookStore = defineStore('sportsbook', () => {
         ? crypto.randomUUID()
         : `bet-${Date.now()}-${Math.random().toString(16).slice(2)}`
 
-      const res = await sportsbookApi.placeBet({
-        userId: user.value.id,
-        matchId: selectedBet.value.match.id,
-        selection: selectedBet.value.selection,
-        stake: Number(stake),
-        idempotencyKey
-      })
+      const res = await withSlowDbNotice(() =>
+        sportsbookApi.placeBet({
+          userId: user.value.id,
+          matchId: selectedBet.value.match.id,
+          selection: selectedBet.value.selection,
+          stake: Number(stake),
+          idempotencyKey
+        })
+      )
 
       showToast(`Bet #${res.id} placed! Potential payout: $${res.potentialPayout.toLocaleString()}`)
       selectedBet.value = null
@@ -177,7 +194,7 @@ export const useSportsbookStore = defineStore('sportsbook', () => {
 
   async function topUp(amount = 1000) {
     try {
-      const res = await sportsbookApi.topUp(user.value.id, amount)
+      const res = await withSlowDbNotice(() => sportsbookApi.topUp(user.value.id, amount))
       user.value.balance = res.balance
       showToast(`Top-up successful! +$${amount.toLocaleString()}`)
     } catch (err) {
@@ -187,7 +204,7 @@ export const useSportsbookStore = defineStore('sportsbook', () => {
 
   async function updateMatchOdds(matchId, payload) {
     try {
-      await sportsbookApi.updateOdds(matchId, payload)
+      await withSlowDbNotice(() => sportsbookApi.updateOdds(matchId, payload))
       showToast(`Match #${matchId} odds updated`)
       await Promise.all([refreshAll(), refreshReports()])
     } catch (err) {
@@ -197,7 +214,7 @@ export const useSportsbookStore = defineStore('sportsbook', () => {
 
   async function settleMatch(matchId, result) {
     try {
-      const res = await sportsbookApi.settleMatch(matchId, result)
+      const res = await withSlowDbNotice(() => sportsbookApi.settleMatch(matchId, result))
       showToast(
         `Settled! ${res.settledBets} bet(s) evaluated, ${res.wonBets} won, total payout $${Number(res.totalPayout).toLocaleString()}`
       )
@@ -209,7 +226,7 @@ export const useSportsbookStore = defineStore('sportsbook', () => {
 
   async function resetDemo() {
     try {
-      await sportsbookApi.resetDemo()
+      await withSlowDbNotice(() => sportsbookApi.resetDemo())
       selectedBet.value = null
       showToast('Demo data reset! Matches reopened & balance restored to $10,000.')
       await Promise.all([refreshAll(), refreshReports()])
@@ -226,6 +243,7 @@ export const useSportsbookStore = defineStore('sportsbook', () => {
     selectedBet,
     isLoading,
     isSubmitting,
+    isDbWakingUp,
     isLiveConnected,
     toast,
     showToast,

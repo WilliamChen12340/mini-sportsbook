@@ -2,6 +2,7 @@ using Dapper;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 using MiniSportsbook.Api.Data;
 using MiniSportsbook.Api.Hubs;
 using MiniSportsbook.Api.Middleware;
@@ -11,9 +12,22 @@ namespace MiniSportsbook.Api.Services;
 
 /// <summary>
 /// Core sportsbook business logic (registered as Scoped DI, sharing the request-scoped DbContext).
+/// Includes Read-Through IMemoryCache + background Azure SQL warm-up for instant initial page loads.
 /// </summary>
 public class BettingService : IBettingService
 {
+    private const string MatchesCacheKey = "sportsbook:matches";
+    private static string UserCacheKey(int userId) => $"sportsbook:user:{userId}";
+    private static string BetsCacheKey(int userId) => $"sportsbook:bets:{userId}";
+
+    private static readonly MemoryCacheEntryOptions ReadCacheOptions = new()
+    {
+        SlidingExpiration = TimeSpan.FromHours(24)
+    };
+
+    private static long _lastDbTouchUtcTicks = 0;
+    private static int _warmupRunning = 0;
+
     private static readonly HashSet<string> ValidSelections = new(StringComparer.OrdinalIgnoreCase)
     {
         "Home", "Draw", "Away"
@@ -21,30 +35,107 @@ public class BettingService : IBettingService
 
     private readonly SportsbookDbContext _db;
     private readonly IHubContext<SportsbookHub> _hub;
+    private readonly IMemoryCache _cache;
     private readonly string _connectionString;
 
-    public BettingService(SportsbookDbContext db, IConfiguration configuration, IHubContext<SportsbookHub> hub)
+    public BettingService(
+        SportsbookDbContext db,
+        IConfiguration configuration,
+        IHubContext<SportsbookHub> hub,
+        IMemoryCache cache)
     {
         _db = db;
         _hub = hub;
+        _cache = cache;
         _connectionString = configuration.GetConnectionString("DefaultConnection")
             ?? throw new InvalidOperationException("Missing DefaultConnection string.");
     }
 
+    private static void TouchDbActivity()
+    {
+        Interlocked.Exchange(ref _lastDbTouchUtcTicks, DateTime.UtcNow.Ticks);
+    }
+
+    private void TriggerBackgroundDbWarmupIfIdle()
+    {
+        // Skip for SQLite in-memory unit tests
+        if (_connectionString.Contains(":memory:", StringComparison.OrdinalIgnoreCase))
+            return;
+
+        var lastTicks = Interlocked.Read(ref _lastDbTouchUtcTicks);
+        if (lastTicks > 0 && (DateTime.UtcNow - new DateTime(lastTicks, DateTimeKind.Utc)) < TimeSpan.FromMinutes(10))
+            return;
+
+        if (Interlocked.CompareExchange(ref _warmupRunning, 1, 0) != 0)
+            return;
+
+        var connStr = _connectionString;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await using var conn = new SqlConnection(connStr);
+                await conn.OpenAsync();
+                await conn.ExecuteScalarAsync<int>("SELECT 1");
+                TouchDbActivity();
+            }
+            catch
+            {
+                // Best-effort background warm-up; real write/read calls still have EF Core retry strategy
+            }
+            finally
+            {
+                Interlocked.Exchange(ref _warmupRunning, 0);
+            }
+        });
+    }
+
+    private void InvalidateReadCache(int? userId = null)
+    {
+        _cache.Remove(MatchesCacheKey);
+        _cache.Remove(UserCacheKey(1));
+        _cache.Remove(BetsCacheKey(1));
+        if (userId.HasValue && userId.Value != 1)
+        {
+            _cache.Remove(UserCacheKey(userId.Value));
+            _cache.Remove(BetsCacheKey(userId.Value));
+        }
+    }
+
     public async Task<List<Match>> GetMatchesAsync()
     {
+        if (_cache.TryGetValue(MatchesCacheKey, out List<Match>? cached) && cached is not null)
+        {
+            TriggerBackgroundDbWarmupIfIdle();
+            return cached;
+        }
+
         // AsNoTracking() disables EF Core change tracking for read-only queries to reduce memory & CPU overhead.
-        return await _db.Matches
+        var matches = await _db.Matches
             .AsNoTracking()
             .OrderBy(m => m.StartTime)
             .ToListAsync();
+
+        TouchDbActivity();
+        _cache.Set(MatchesCacheKey, matches, ReadCacheOptions);
+        return matches;
     }
 
     public async Task<User> GetUserAsync(int userId)
     {
+        var key = UserCacheKey(userId);
+        if (_cache.TryGetValue(key, out User? cached) && cached is not null)
+        {
+            TriggerBackgroundDbWarmupIfIdle();
+            return cached;
+        }
+
         var user = await _db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == userId);
+        TouchDbActivity();
         if (user is null)
             throw new DomainException($"User not found (ID: {userId}).", StatusCodes.Status404NotFound);
+
+        _cache.Set(key, user, ReadCacheOptions);
         return user;
     }
 
@@ -56,6 +147,8 @@ public class BettingService : IBettingService
 
         user.Balance += amount;
         await _db.SaveChangesAsync();
+        TouchDbActivity();
+        InvalidateReadCache(userId);
         return user;
     }
 
@@ -148,12 +241,21 @@ public class BettingService : IBettingService
             }
 
             bet.Match = match;
+            TouchDbActivity();
+            InvalidateReadCache(request.UserId);
             return ToBetResponse(bet);
         });
     }
 
     public async Task<List<BetResponse>> GetUserBetsAsync(int userId)
     {
+        var key = BetsCacheKey(userId);
+        if (_cache.TryGetValue(key, out List<BetResponse>? cached) && cached is not null)
+        {
+            TriggerBackgroundDbWarmupIfIdle();
+            return cached;
+        }
+
         // Eager-load Match via Include() to avoid N+1 query issues.
         var bets = await _db.Bets
             .AsNoTracking()
@@ -162,7 +264,10 @@ public class BettingService : IBettingService
             .OrderByDescending(b => b.CreatedAt)
             .ToListAsync();
 
-        return bets.Select(ToBetResponse).ToList();
+        var result = bets.Select(ToBetResponse).ToList();
+        TouchDbActivity();
+        _cache.Set(key, result, ReadCacheOptions);
+        return result;
     }
 
     public async Task<Match> UpdateOddsAsync(int matchId, UpdateOddsRequest request)
@@ -191,6 +296,8 @@ public class BettingService : IBettingService
         }
 
         await _db.SaveChangesAsync();
+        TouchDbActivity();
+        InvalidateReadCache();
         await _hub.Clients.All.SendAsync("MarketUpdated", match);
         return match;
     }
@@ -254,6 +361,8 @@ public class BettingService : IBettingService
 
             await _db.SaveChangesAsync();
             await tx.CommitAsync();
+            TouchDbActivity();
+            InvalidateReadCache();
 
             var summary = new
             {
@@ -292,6 +401,7 @@ public class BettingService : IBettingService
 
         await using var conn = new SqlConnection(_connectionString);
         var rows = await conn.QueryAsync<HotMatchReportDto>(sql);
+        TouchDbActivity();
         return rows.ToList();
     }
 
@@ -321,6 +431,8 @@ public class BettingService : IBettingService
             await _db.SaveChangesAsync();
             await DbSeeder.SeedAsync(_db);
             await tx.CommitAsync();
+            TouchDbActivity();
+            InvalidateReadCache();
 
             await _hub.Clients.All.SendAsync("DemoReset");
             return new { message = "Demo data reset successfully.", balance = 10000.00m };

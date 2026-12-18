@@ -6,9 +6,10 @@ using MiniSportsbook.Api.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// 1. Register Controllers, SignalR (real-time push), and Swagger (OpenAPI documentation)
+// 1. Register Controllers, SignalR (real-time push), MemoryCache, and Swagger (OpenAPI documentation)
 builder.Services.AddControllers();
 builder.Services.AddSignalR();
+builder.Services.AddMemoryCache();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 
@@ -65,6 +66,12 @@ using (var scope = app.Services.CreateScope())
         {
             await db.Database.EnsureCreatedAsync();
             await DbSeeder.SeedAsync(db);
+
+            // Pre-warm read cache so the first visitor sees instant <50ms page loads even if Azure SQL later auto-pauses
+            var bettingService = scope.ServiceProvider.GetRequiredService<IBettingService>();
+            await bettingService.GetMatchesAsync();
+            await bettingService.GetUserAsync(1);
+            await bettingService.GetUserBetsAsync(1);
             break;
         }
         catch (Exception ex) when (attempt < 10)

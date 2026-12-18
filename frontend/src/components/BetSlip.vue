@@ -79,8 +79,12 @@ const canSubmit = computed(() => {
         :disabled="!canSubmit"
         @click="store.submitBet(stake)"
       >
-        {{ store.isSubmitting ? 'Placing Bet...' : 'Place Bet' }}
+        {{ store.isSubmitting ? (store.isDbWakingUp ? 'Waking up Azure SQL...' : 'Placing Bet...') : 'Place Bet' }}
       </button>
+
+      <p v-if="store.isSubmitting && store.isDbWakingUp" class="muted" style="margin-top: 8px; font-size: 0.8rem;">
+        Azure SQL Serverless (free tier) is resuming from idle pause (~15–30s on first write).
+      </p>
     </div>
   </aside>
 </template>
