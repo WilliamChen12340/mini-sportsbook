@@ -3,7 +3,7 @@ import axios from 'axios'
 // Centralized Axios client with base URL and unified error handling
 const api = axios.create({
   baseURL: import.meta.env.VITE_API_BASE_URL || 'http://localhost:5050/api',
-  timeout: 30000,
+  timeout: 65000,
   headers: { 'Content-Type': 'application/json' }
 })
 

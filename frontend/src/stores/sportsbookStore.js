@@ -102,7 +102,7 @@ export const useSportsbookStore = defineStore('sportsbook', () => {
     }, 3500)
   }
 
-  async function refreshAll() {
+  async function refreshAll(retryOnce = true) {
     isLoading.value = true
     try {
       const [userData, matchesData, betsData] = await Promise.all([
@@ -114,6 +114,11 @@ export const useSportsbookStore = defineStore('sportsbook', () => {
       matches.value = matchesData
       bets.value = betsData
     } catch (err) {
+      if (retryOnce) {
+        showToast('Azure SQL is waking up from idle pause, retrying...', 'success')
+        await new Promise((resolve) => setTimeout(resolve, 2500))
+        return await refreshAll(false)
+      }
       showToast(`Failed to load data: ${err.message}`, 'error')
     } finally {
       isLoading.value = false

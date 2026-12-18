@@ -25,7 +25,7 @@ function statusLabel(status) {
     </div>
 
     <div v-if="loading && matches.length === 0" class="empty-slip">
-      Loading live markets... (Azure free tier may take ~10s on cold start)
+      Waking up Azure SQL (free tier) &amp; loading live markets... (~15–35s on first visit after idle)
     </div>
 
     <div v-else class="match-list">
