@@ -406,7 +406,7 @@ public class BettingService : IBettingService
     }
 
     /// <summary>
-    /// Resets demo bets, restores DemoPlayer balance to $10,000, and re-seeds all 4 matches as Open.
+    /// Resets demo bets, restores all active Players' balances to $10,000, and re-seeds all 4 matches as Open.
     /// </summary>
     public async Task<object> ResetDemoDataAsync()
     {
@@ -421,21 +421,29 @@ public class BettingService : IBettingService
             var allMatches = await _db.Matches.ToListAsync();
             _db.Matches.RemoveRange(allMatches);
 
-            var demoUser = await _db.Users.FirstOrDefaultAsync(u => u.Id == 1)
-                ?? await _db.Users.FirstOrDefaultAsync();
-            if (demoUser is not null)
+            var activePlayers = await _db.Users
+                .Where(u => u.Role == "Player" && !u.IsDeleted)
+                .ToListAsync();
+
+            foreach (var player in activePlayers)
             {
-                demoUser.Balance = 10000.00m;
+                player.Balance = 10000.00m;
             }
 
             await _db.SaveChangesAsync();
             await DbSeeder.SeedAsync(_db);
             await tx.CommitAsync();
             TouchDbActivity();
+
             InvalidateReadCache();
+            foreach (var player in activePlayers)
+            {
+                _cache.Remove(UserCacheKey(player.Id));
+                _cache.Remove(BetsCacheKey(player.Id));
+            }
 
             await _hub.Clients.All.SendAsync("DemoReset");
-            return new { message = "Demo data reset successfully.", balance = 10000.00m };
+            return new { message = "Demo data reset successfully.", balance = 10000.00m, resetPlayers = activePlayers.Count };
         });
     }
 

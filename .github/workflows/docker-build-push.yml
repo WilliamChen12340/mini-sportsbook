@@ -45,3 +45,19 @@ jobs:
           tags: |
             ghcr.io/williamchen12340/mini-sportsbook-api:latest
             ghcr.io/williamchen12340/mini-sportsbook-api:${{ github.sha }}
+
+      - name: Azure Login (Continuous Deployment)
+        if: ${{ secrets.AZURE_CREDENTIALS != '' }}
+        uses: azure/login@v2
+        with:
+          creds: ${{ secrets.AZURE_CREDENTIALS }}
+
+      - name: Deploy new revision to Azure Container Apps
+        if: ${{ secrets.AZURE_CREDENTIALS != '' }}
+        run: |
+          SHORT_SHA="${GITHUB_SHA::7}"
+          az containerapp update \
+            --name mini-sportsbook-api-aca \
+            --resource-group rg-mini-sportsbook \
+            --image ghcr.io/williamchen12340/mini-sportsbook-api:${{ github.sha }} \
+            --revision-suffix "sha-${SHORT_SHA}"
