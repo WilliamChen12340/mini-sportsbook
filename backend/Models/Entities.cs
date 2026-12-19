@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using System.Text.Json.Serialization;
 
 namespace MiniSportsbook.Api.Models;
 
@@ -11,6 +12,15 @@ public class User
 
     [MaxLength(50)]
     public string Username { get; set; } = string.Empty;
+
+    /// <summary>RBAC role: Player | Trader | Admin</summary>
+    [MaxLength(32)]
+    public string Role { get; set; } = "Player";
+
+    /// <summary>PBKDF2 salted password hash (never serialized in API responses).</summary>
+    [JsonIgnore]
+    [MaxLength(512)]
+    public string PasswordHash { get; set; } = string.Empty;
 
     /// <summary>Wallet balance. Always use decimal (never float/double) for financial amounts.</summary>
     public decimal Balance { get; set; }

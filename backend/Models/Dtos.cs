@@ -42,6 +42,23 @@ public record TopUpRequest(
     [Range(100, 100000)] decimal Amount
 );
 
+public record LoginRequest(
+    [Required] string Username,
+    [Required] string Password
+);
+
+public record DemoLoginRequest(
+    [Required] string Role // Player | Trader
+);
+
+public record AuthResponse(
+    string Token,
+    int UserId,
+    string Username,
+    string Role,
+    DateTime ExpiresAt
+);
+
 /// <summary>
 /// Projection DTO mapped from Dapper raw T-SQL analytics query.
 /// </summary>

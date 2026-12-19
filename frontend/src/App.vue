@@ -11,9 +11,9 @@ const apiOrigin = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:5050/a
 const swaggerUrl = `${apiOrigin}/swagger`
 const githubUrl = 'https://github.com/WilliamChen12340/mini-sportsbook'
 
-// Vue lifecycle hook: fetch initial markets & connect SignalR real-time hub on mount
+// Vue lifecycle hook: sign in with demo Player JWT, fetch initial markets & connect SignalR hub
 onMounted(() => {
-  store.refreshAll()
+  store.initAuthAndLoad()
   store.connectLiveUpdates()
 })
 </script>
@@ -44,11 +44,30 @@ onMounted(() => {
         <span class="role-tag admin">Admin Demo</span>
         <button
           :class="{ active: activeTab === 'admin' }"
-          @click="activeTab = 'admin'; store.refreshReports()"
+          @click="activeTab = 'admin'; if (store.authRole === 'Trader') store.refreshReports()"
         >
           Trader Console &amp; Reports
         </button>
       </nav>
+
+      <div class="role-switcher" title="Switch active JWT Bearer role">
+        <button
+          class="role-switch-btn"
+          :class="{ active: store.authRole === 'Player' }"
+          :disabled="store.isSwitchingRole"
+          @click="store.switchRole('Player')"
+        >
+          Player JWT
+        </button>
+        <button
+          class="role-switch-btn trader"
+          :class="{ active: store.authRole === 'Trader' }"
+          :disabled="store.isSwitchingRole"
+          @click="store.switchRole('Trader')"
+        >
+          Trader JWT
+        </button>
+      </div>
 
       <div class="wallet">
         <div>

@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using MiniSportsbook.Api.Models;
 using MiniSportsbook.Api.Services;
@@ -5,6 +6,7 @@ using MiniSportsbook.Api.Services;
 namespace MiniSportsbook.Api.Controllers;
 
 [ApiController]
+[AllowAnonymous]
 [Route("api/[controller]")]
 public class MatchesController : ControllerBase
 {
@@ -21,6 +23,7 @@ public class MatchesController : ControllerBase
 }
 
 [ApiController]
+[Authorize]
 [Route("api/[controller]")]
 public class UsersController : ControllerBase
 {
@@ -45,6 +48,7 @@ public class UsersController : ControllerBase
 }
 
 [ApiController]
+[Authorize]
 [Route("api/[controller]")]
 public class BetsController : ControllerBase
 {
@@ -69,6 +73,7 @@ public class BetsController : ControllerBase
 }
 
 [ApiController]
+[Authorize(Roles = "Trader,Admin")]
 [Route("api/admin/matches")]
 public class AdminController : ControllerBase
 {
@@ -101,6 +106,7 @@ public class AdminController : ControllerBase
 }
 
 [ApiController]
+[Authorize(Roles = "Trader,Admin")]
 [Route("api/[controller]")]
 public class ReportsController : ControllerBase
 {

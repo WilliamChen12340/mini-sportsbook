@@ -164,6 +164,25 @@ public class BettingServiceTests : IDisposable
         Assert.Equal(2, matches.Count(m => m.DrawOdds == 0m)); // 2-way NBA
         Assert.Equal(2, matches.Count(m => m.DrawOdds > 0m));  // 3-way European Football
     }
+
+    [Fact]
+    public async Task AuthService_ValidCredentialsAndDemoRoles_IssueSignedJwtWithRoleClaims()
+    {
+        var config = new ConfigurationBuilder().Build();
+        var authService = new AuthService(_db, config, _cache);
+
+        var playerAuth = await authService.LoginAsync(new LoginRequest("DemoPlayer", "Player@123"));
+        Assert.Equal("Player", playerAuth.Role);
+        Assert.False(string.IsNullOrWhiteSpace(playerAuth.Token));
+
+        var traderAuth = await authService.DemoLoginAsync("Trader");
+        Assert.Equal("Trader", traderAuth.Role);
+        Assert.Equal("DemoTrader", traderAuth.Username);
+
+        var badEx = await Assert.ThrowsAsync<DomainException>(() =>
+            authService.LoginAsync(new LoginRequest("DemoPlayer", "WrongPassword")));
+        Assert.Equal(StatusCodes.Status401Unauthorized, badEx.StatusCode);
+    }
 }
 
 /// <summary>

@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { HubConnectionBuilder, LogLevel } from '@microsoft/signalr'
-import { sportsbookApi } from '../api/sportsbookApi'
+import { sportsbookApi, setAuthToken } from '../api/sportsbookApi'
 
 /**
  * Pinia global store:
@@ -16,8 +16,43 @@ export const useSportsbookStore = defineStore('sportsbook', () => {
   const isLoading = ref(false)
   const isSubmitting = ref(false)
   const isDbWakingUp = ref(false)
+  const isSwitchingRole = ref(false)
   const isLiveConnected = ref(false)
+  const authRole = ref('Player')
+  const authUsername = ref('DemoPlayer')
   const toast = ref({ show: false, type: 'success', message: '' })
+
+  async function initAuthAndLoad() {
+    isLoading.value = true
+    try {
+      const auth = await sportsbookApi.demoLogin('Player')
+      setAuthToken(auth.token)
+      authRole.value = auth.role
+      authUsername.value = auth.username
+    } catch {
+      // Fallback gracefully if backend is still deploying; refreshAll will surface status
+    }
+    await refreshAll()
+  }
+
+  async function switchRole(role) {
+    if (isSwitchingRole.value) return
+    isSwitchingRole.value = true
+    try {
+      const auth = await sportsbookApi.demoLogin(role)
+      setAuthToken(auth.token)
+      authRole.value = auth.role
+      authUsername.value = auth.username
+      showToast(`Signed in as ${auth.username} (JWT role: ${auth.role})`)
+      if (auth.role === 'Trader') {
+        await refreshReports()
+      }
+    } catch (err) {
+      showToast(`Role switch failed: ${err.message}`, 'error')
+    } finally {
+      isSwitchingRole.value = false
+    }
+  }
 
   async function withSlowDbNotice(action) {
     let noticeTimer = setTimeout(() => {
@@ -148,6 +183,15 @@ export const useSportsbookStore = defineStore('sportsbook', () => {
     }
   }
 
+  async function testForbiddenAsPlayer() {
+    try {
+      await sportsbookApi.getHotMatchReports()
+      showToast('Authorized: Reports loaded successfully.')
+    } catch (err) {
+      showToast(err.message, 'error')
+    }
+  }
+
   function selectOdds(match, selection) {
     if (match.status !== 'Open') return
     const map = {
@@ -244,9 +288,15 @@ export const useSportsbookStore = defineStore('sportsbook', () => {
     isLoading,
     isSubmitting,
     isDbWakingUp,
+    isSwitchingRole,
     isLiveConnected,
+    authRole,
+    authUsername,
     toast,
     showToast,
+    initAuthAndLoad,
+    switchRole,
+    testForbiddenAsPlayer,
     connectLiveUpdates,
     refreshAll,
     refreshReports,

@@ -1,0 +1,124 @@
+using System.IdentityModel.Tokens.Jwt;
+using System.Security.Claims;
+using System.Text;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
+using Microsoft.IdentityModel.Tokens;
+using MiniSportsbook.Api.Data;
+using MiniSportsbook.Api.Middleware;
+using MiniSportsbook.Api.Models;
+
+namespace MiniSportsbook.Api.Services;
+
+public interface IAuthService
+{
+    Task<AuthResponse> LoginAsync(LoginRequest request);
+    Task<AuthResponse> DemoLoginAsync(string role);
+}
+
+/// <summary>
+/// Handles password verification (PBKDF2 salted hash) and JWT Bearer token issuance for RBAC.
+/// </summary>
+public class AuthService : IAuthService
+{
+    public const string DefaultDemoJwtKey = "MiniSportsbook-Demo-JWT-Signing-Key-2026-ChangeInProd!";
+    public const string DefaultIssuer = "MiniSportsbook.Api";
+    public const string DefaultAudience = "MiniSportsbook.Client";
+
+    private static readonly MemoryCacheEntryOptions AuthCacheOptions = new()
+    {
+        SlidingExpiration = TimeSpan.FromHours(24)
+    };
+
+    private readonly SportsbookDbContext _db;
+    private readonly IConfiguration _configuration;
+    private readonly IMemoryCache _cache;
+    private readonly PasswordHasher<User> _passwordHasher = new();
+
+    public AuthService(SportsbookDbContext db, IConfiguration configuration, IMemoryCache cache)
+    {
+        _db = db;
+        _configuration = configuration;
+        _cache = cache;
+    }
+
+    private async Task<User?> GetUserByUsernameAsync(string username)
+    {
+        var key = $"sportsbook:auth:{username}";
+        if (_cache.TryGetValue(key, out User? cached) && cached is not null)
+            return cached;
+
+        var user = await _db.Users
+            .AsNoTracking()
+            .FirstOrDefaultAsync(u => u.Username == username);
+
+        if (user is not null)
+            _cache.Set(key, user, AuthCacheOptions);
+
+        return user;
+    }
+
+    public async Task<AuthResponse> LoginAsync(LoginRequest request)
+    {
+        var user = await GetUserByUsernameAsync(request.Username.Trim());
+
+        if (user is null || string.IsNullOrEmpty(user.PasswordHash))
+            throw new DomainException("Invalid username or password.", StatusCodes.Status401Unauthorized);
+
+        var verify = _passwordHasher.VerifyHashedPassword(user, user.PasswordHash, request.Password);
+        if (verify == PasswordVerificationResult.Failed)
+            throw new DomainException("Invalid username or password.", StatusCodes.Status401Unauthorized);
+
+        return IssueToken(user);
+    }
+
+    public async Task<AuthResponse> DemoLoginAsync(string role)
+    {
+        var normalized = role.Trim().ToLowerInvariant() switch
+        {
+            "player" => "Player",
+            "trader" or "admin" => "Trader",
+            _ => throw new DomainException("Demo role must be 'Player' or 'Trader'.")
+        };
+
+        var targetUsername = normalized == "Trader" ? "DemoTrader" : "DemoPlayer";
+        var user = await GetUserByUsernameAsync(targetUsername);
+
+        if (user is null)
+            throw new DomainException($"Demo user '{targetUsername}' not found.", StatusCodes.Status404NotFound);
+
+        return IssueToken(user);
+    }
+
+    private AuthResponse IssueToken(User user)
+    {
+        var keyString = _configuration["Jwt:Key"] ?? DefaultDemoJwtKey;
+        var issuer = _configuration["Jwt:Issuer"] ?? DefaultIssuer;
+        var audience = _configuration["Jwt:Audience"] ?? DefaultAudience;
+
+        var signingKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(keyString));
+        var credentials = new SigningCredentials(signingKey, SecurityAlgorithms.HmacSha256);
+        var expiresAt = DateTime.UtcNow.AddHours(8);
+
+        var claims = new[]
+        {
+            new Claim(JwtRegisteredClaimNames.Sub, user.Id.ToString()),
+            new Claim(ClaimTypes.NameIdentifier, user.Id.ToString()),
+            new Claim(ClaimTypes.Name, user.Username),
+            new Claim(ClaimTypes.Role, user.Role),
+            new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString())
+        };
+
+        var token = new JwtSecurityToken(
+            issuer: issuer,
+            audience: audience,
+            claims: claims,
+            expires: expiresAt,
+            signingCredentials: credentials
+        );
+
+        var encoded = new JwtSecurityTokenHandler().WriteToken(token);
+        return new AuthResponse(encoded, user.Id, user.Username, user.Role, expiresAt);
+    }
+}

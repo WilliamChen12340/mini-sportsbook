@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using MiniSportsbook.Api.Models;
 
@@ -65,13 +66,45 @@ public static class DbSeeder
 {
     public static async Task SeedAsync(SportsbookDbContext db)
     {
-        if (!await db.Users.AnyAsync())
+        var hasher = new PasswordHasher<User>();
+
+        var demoPlayer = await db.Users.FirstOrDefaultAsync(u => u.Username == "DemoPlayer");
+        if (demoPlayer is null)
         {
-            db.Users.Add(new User
+            demoPlayer = new User
             {
                 Username = "DemoPlayer",
+                Role = "Player",
                 Balance = 10000.00m
-            });
+            };
+            demoPlayer.PasswordHash = hasher.HashPassword(demoPlayer, "Player@123");
+            db.Users.Add(demoPlayer);
+            await db.SaveChangesAsync();
+        }
+        else if (string.IsNullOrEmpty(demoPlayer.PasswordHash))
+        {
+            demoPlayer.Role = "Player";
+            demoPlayer.PasswordHash = hasher.HashPassword(demoPlayer, "Player@123");
+            await db.SaveChangesAsync();
+        }
+
+        var demoTrader = await db.Users.FirstOrDefaultAsync(u => u.Username == "DemoTrader");
+        if (demoTrader is null)
+        {
+            demoTrader = new User
+            {
+                Username = "DemoTrader",
+                Role = "Trader",
+                Balance = 0.00m
+            };
+            demoTrader.PasswordHash = hasher.HashPassword(demoTrader, "Trader@123");
+            db.Users.Add(demoTrader);
+            await db.SaveChangesAsync();
+        }
+        else if (string.IsNullOrEmpty(demoTrader.PasswordHash))
+        {
+            demoTrader.Role = "Trader";
+            demoTrader.PasswordHash = hasher.HashPassword(demoTrader, "Trader@123");
             await db.SaveChangesAsync();
         }
 

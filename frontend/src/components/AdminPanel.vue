@@ -34,11 +34,31 @@ function saveOdds(matchId) {
 
 <template>
   <div class="admin-layout">
-    <div class="demo-rbac-banner">
-      <strong>Admin / Trader View (Demo Mode)</strong> — Direct role switch is enabled so reviewers can test live odds updates, market locking, and settlement without logging in. In production, back-office routes are isolated on an internal network and enforced via JWT + RBAC (<code>[Authorize(Roles = "Trader,Admin")]</code>).
+    <div v-if="store.authRole !== 'Trader'" class="panel rbac-lock-panel">
+      <div class="demo-rbac-banner">
+        <strong>403 Forbidden — RBAC Protected Area</strong><br />
+        Currently authenticated as <code>{{ store.authUsername }}</code> (JWT Role: <code>{{ store.authRole }}</code>).
+        All <code>/api/admin/*</code> and <code>/api/reports/*</code> endpoints enforce
+        <code>[Authorize(Roles = "Trader,Admin")]</code> on the ASP.NET Core backend.
+      </div>
+      <div class="rbac-actions">
+        <button class="submit-btn" :disabled="store.isSwitchingRole" @click="store.switchRole('Trader')">
+          Switch to Trader JWT (Unlock Console)
+        </button>
+        <button class="secondary-btn" @click="store.testForbiddenAsPlayer()">
+          Test 403 Forbidden API Call
+        </button>
+      </div>
     </div>
 
-    <section class="panel">
+    <template v-else>
+      <div class="demo-rbac-banner authorized">
+        <strong>Authenticated as {{ store.authUsername }} (JWT Role: {{ store.authRole }})</strong> —
+        Authorized via <code>Authorization: Bearer &lt;JWT&gt;</code> &amp;
+        <code>[Authorize(Roles = "Trader,Admin")]</code>.
+      </div>
+
+      <section class="panel">
       <div class="panel-header">
         <h2>Trader Console (Odds / Lock Market / Settle)</h2>
         <button class="secondary-btn" @click="store.resetDemo()">Reset Demo Data</button>
@@ -119,5 +139,6 @@ function saveOdds(matchId) {
         </tbody>
       </table>
     </section>
+    </template>
   </div>
 </template>

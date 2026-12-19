@@ -1,4 +1,8 @@
+using System.Text;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.IdentityModel.Tokens;
+using Microsoft.OpenApi.Models;
 using MiniSportsbook.Api.Data;
 using MiniSportsbook.Api.Hubs;
 using MiniSportsbook.Api.Middleware;
@@ -6,12 +10,55 @@ using MiniSportsbook.Api.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// 1. Register Controllers, SignalR (real-time push), MemoryCache, and Swagger (OpenAPI documentation)
+// 1. Register Controllers, SignalR (real-time push), MemoryCache, and Swagger (with JWT Bearer Authorize button)
 builder.Services.AddControllers();
 builder.Services.AddSignalR();
 builder.Services.AddMemoryCache();
 builder.Services.AddEndpointsApiExplorer();
-builder.Services.AddSwaggerGen();
+builder.Services.AddSwaggerGen(options =>
+{
+    options.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme
+    {
+        Name = "Authorization",
+        Type = SecuritySchemeType.Http,
+        Scheme = "bearer",
+        BearerFormat = "JWT",
+        In = ParameterLocation.Header,
+        Description = "Enter JWT token obtained from POST /api/auth/demo-login or /api/auth/login"
+    });
+    options.AddSecurityRequirement(new OpenApiSecurityRequirement
+    {
+        {
+            new OpenApiSecurityScheme
+            {
+                Reference = new OpenApiReference { Type = ReferenceType.SecurityScheme, Id = "Bearer" }
+            },
+            Array.Empty<string>()
+        }
+    });
+});
+
+// 1b. Configure JWT Bearer Authentication & Role-Based Authorization (RBAC)
+var jwtKey = builder.Configuration["Jwt:Key"] ?? AuthService.DefaultDemoJwtKey;
+var jwtIssuer = builder.Configuration["Jwt:Issuer"] ?? AuthService.DefaultIssuer;
+var jwtAudience = builder.Configuration["Jwt:Audience"] ?? AuthService.DefaultAudience;
+
+builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+    .AddJwtBearer(options =>
+    {
+        options.TokenValidationParameters = new TokenValidationParameters
+        {
+            ValidateIssuer = true,
+            ValidateAudience = true,
+            ValidateLifetime = true,
+            ValidateIssuerSigningKey = true,
+            ValidIssuer = jwtIssuer,
+            ValidAudience = jwtAudience,
+            IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtKey)),
+            ClockSkew = TimeSpan.FromMinutes(1)
+        };
+    });
+builder.Services.AddAuthorization();
 
 // 2. Register EF Core DbContext (Scoped lifetime: one instance per HTTP request)
 // EnableRetryOnFailure handles transient errors (e.g., Azure SQL Serverless auto-resume)
@@ -23,8 +70,9 @@ builder.Services.AddDbContext<SportsbookDbContext>(options =>
             maxRetryDelay: TimeSpan.FromSeconds(10),
             errorNumbersToAdd: null)));
 
-// 3. Register business logic service via Scoped DI for testability and decoupling
+// 3. Register business logic & auth services via Scoped DI for testability and decoupling
 builder.Services.AddScoped<IBettingService, BettingService>();
+builder.Services.AddScoped<IAuthService, AuthService>();
 
 // 4. Configure CORS to allow local dev servers and configured production origins (e.g., Azure Static Web Apps)
 var allowedOrigins = builder.Configuration["AllowedOrigins"]
@@ -65,13 +113,28 @@ using (var scope = app.Services.CreateScope())
         try
         {
             await db.Database.EnsureCreatedAsync();
+
+            // Idempotent schema upgrade for existing SQL Server databases created before Role/PasswordHash existed
+            if (db.Database.IsSqlServer())
+            {
+                await db.Database.ExecuteSqlRawAsync("""
+                    IF COL_LENGTH('Users', 'Role') IS NULL
+                        ALTER TABLE Users ADD Role NVARCHAR(32) NOT NULL DEFAULT 'Player';
+                    IF COL_LENGTH('Users', 'PasswordHash') IS NULL
+                        ALTER TABLE Users ADD PasswordHash NVARCHAR(512) NOT NULL DEFAULT '';
+                    """);
+            }
+
             await DbSeeder.SeedAsync(db);
 
-            // Pre-warm read cache so the first visitor sees instant <50ms page loads even if Azure SQL later auto-pauses
+            // Pre-warm read & auth caches so the first visitor gets instant <100ms loads even if Azure SQL later auto-pauses
             var bettingService = scope.ServiceProvider.GetRequiredService<IBettingService>();
+            var authService = scope.ServiceProvider.GetRequiredService<IAuthService>();
             await bettingService.GetMatchesAsync();
             await bettingService.GetUserAsync(1);
             await bettingService.GetUserBetsAsync(1);
+            await authService.DemoLoginAsync("Player");
+            await authService.DemoLoginAsync("Trader");
             break;
         }
         catch (Exception ex) when (attempt < 10)
@@ -92,6 +155,8 @@ if (app.Environment.IsDevelopment() || builder.Configuration.GetValue<bool>("Ena
 }
 
 app.UseCors("AllowFrontend");
+app.UseAuthentication();
+app.UseAuthorization();
 app.MapGet("/health", () => Results.Ok(new { status = "ok", timestamp = DateTime.UtcNow }));
 app.MapHub<SportsbookHub>("/hubs/sportsbook");
 app.MapControllers();
