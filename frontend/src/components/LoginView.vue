@@ -1,8 +1,10 @@
 <script setup>
 import { ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { useSportsbookStore } from '../stores/sportsbookStore'
 
 const store = useSportsbookStore()
+const router = useRouter()
 const username = ref('DemoPlayer')
 const password = ref('Player@123')
 const errorMsg = ref('')
@@ -11,6 +13,8 @@ async function handleSubmit() {
   errorMsg.value = ''
   try {
     await store.loginWithCredentials(username.value, password.value)
+    const isTrader = store.authRole === 'Trader' || store.authRole === 'Admin'
+    await router.push(isTrader ? '/admin' : '/markets')
   } catch (err) {
     errorMsg.value = err.message || 'Sign in failed'
   }
