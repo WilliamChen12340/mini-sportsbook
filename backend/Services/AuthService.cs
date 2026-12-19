@@ -14,6 +14,7 @@ namespace MiniSportsbook.Api.Services;
 public interface IAuthService
 {
     Task<AuthResponse> LoginAsync(LoginRequest request);
+    Task<AuthResponse> RegisterAsync(RegisterRequest request);
     Task<AuthResponse> DemoLoginAsync(string role);
 }
 
@@ -70,6 +71,43 @@ public class AuthService : IAuthService
         if (verify == PasswordVerificationResult.Failed)
             throw new DomainException("Invalid username or password.", StatusCodes.Status401Unauthorized);
 
+        return IssueToken(user);
+    }
+
+    public async Task<AuthResponse> RegisterAsync(RegisterRequest request)
+    {
+        var username = request.Username.Trim();
+        if (username.Length < 3 || username.Length > 32)
+            throw new DomainException("Username must be between 3 and 32 characters.");
+
+        if (request.Password.Length < 6)
+            throw new DomainException("Password must be at least 6 characters.");
+
+        var exists = await _db.Users.AsNoTracking().AnyAsync(u => u.Username == username);
+        if (exists)
+            throw new DomainException($"Username '{username}' is already taken.", StatusCodes.Status409Conflict);
+
+        // Role is strictly assigned server-side as "Player" to prevent privilege escalation.
+        var user = new User
+        {
+            Username = username,
+            Role = "Player",
+            Balance = 10000.00m,
+            CreatedAt = DateTime.UtcNow
+        };
+        user.PasswordHash = _passwordHasher.HashPassword(user, request.Password);
+
+        _db.Users.Add(user);
+        try
+        {
+            await _db.SaveChangesAsync();
+        }
+        catch (DbUpdateException)
+        {
+            throw new DomainException($"Username '{username}' is already taken.", StatusCodes.Status409Conflict);
+        }
+
+        _cache.Set($"sportsbook:auth:{user.Username}", user, AuthCacheOptions);
         return IssueToken(user);
     }
 

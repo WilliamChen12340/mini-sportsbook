@@ -183,6 +183,30 @@ public class BettingServiceTests : IDisposable
             authService.LoginAsync(new LoginRequest("DemoPlayer", "WrongPassword")));
         Assert.Equal(StatusCodes.Status401Unauthorized, badEx.StatusCode);
     }
+
+    [Fact]
+    public async Task AuthService_RegisterNewPlayer_CreatesHashedAccountAndRejectsDuplicates()
+    {
+        var config = new ConfigurationBuilder().Build();
+        var authService = new AuthService(_db, config, _cache);
+
+        var reg = await authService.RegisterAsync(new RegisterRequest("NewPlayer01", "Secret@2026"));
+        Assert.Equal("Player", reg.Role);
+        Assert.Equal("NewPlayer01", reg.Username);
+        Assert.False(string.IsNullOrWhiteSpace(reg.Token));
+
+        var createdUser = await _service.GetUserAsync(reg.UserId);
+        Assert.Equal(10000.00m, createdUser.Balance);
+
+        // Verify registered user can log in with their password
+        var login = await authService.LoginAsync(new LoginRequest("NewPlayer01", "Secret@2026"));
+        Assert.Equal(reg.UserId, login.UserId);
+
+        // Duplicate username must fail with 409 Conflict
+        var dupEx = await Assert.ThrowsAsync<DomainException>(() =>
+            authService.RegisterAsync(new RegisterRequest("NewPlayer01", "Another@2026")));
+        Assert.Equal(StatusCodes.Status409Conflict, dupEx.StatusCode);
+    }
 }
 
 /// <summary>

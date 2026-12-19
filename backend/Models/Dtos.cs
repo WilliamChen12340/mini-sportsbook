@@ -47,6 +47,11 @@ public record LoginRequest(
     [Required] string Password
 );
 
+public record RegisterRequest(
+    [Required, MinLength(3), MaxLength(32)] string Username,
+    [Required, MinLength(6), MaxLength(100)] string Password
+);
+
 public record DemoLoginRequest(
     [Required] string Role // Player | Trader
 );

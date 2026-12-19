@@ -39,6 +39,7 @@ api.interceptors.response.use(
 export const sportsbookApi = {
   demoLogin: (role) => api.post('/auth/demo-login', { role }),
   login: (username, password) => api.post('/auth/login', { username, password }),
+  register: (username, password) => api.post('/auth/register', { username, password }),
   me: () => api.get('/auth/me'),
   getMatches: () => api.get('/matches'),
   getUser: (userId = 1) => api.get(`/users/${userId}`),

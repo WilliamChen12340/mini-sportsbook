@@ -19,6 +19,7 @@ export const useSportsbookStore = defineStore('sportsbook', () => {
   const isLoggingIn = ref(false)
   const isLiveConnected = ref(false)
   const isAuthenticated = ref(false)
+  const authUserId = ref(1)
   const authRole = ref('')
   const authUsername = ref('')
   const toast = ref({ show: false, type: 'success', message: '' })
@@ -36,6 +37,7 @@ export const useSportsbookStore = defineStore('sportsbook', () => {
         return false
       }
       setAuthToken(saved.token)
+      authUserId.value = saved.userId || 1
       authRole.value = saved.role
       authUsername.value = saved.username
       isAuthenticated.value = true
@@ -46,22 +48,38 @@ export const useSportsbookStore = defineStore('sportsbook', () => {
     }
   }
 
+  async function applyAuthSession(auth, welcomeText) {
+    setAuthToken(auth.token)
+    authUserId.value = auth.userId
+    authRole.value = auth.role
+    authUsername.value = auth.username
+    isAuthenticated.value = true
+    sessionStorage.setItem(SESSION_KEY, JSON.stringify(auth))
+    showToast(welcomeText)
+    await refreshAll()
+    if (auth.role === 'Trader' || auth.role === 'Admin') {
+      await refreshReports()
+    }
+    connectLiveUpdates()
+  }
+
   async function loginWithCredentials(username, password) {
     if (isLoggingIn.value) return
     isLoggingIn.value = true
     try {
       const auth = await sportsbookApi.login(username, password)
-      setAuthToken(auth.token)
-      authRole.value = auth.role
-      authUsername.value = auth.username
-      isAuthenticated.value = true
-      sessionStorage.setItem(SESSION_KEY, JSON.stringify(auth))
-      showToast(`Welcome, ${auth.username} (${auth.role})`)
-      await refreshAll()
-      if (auth.role === 'Trader' || auth.role === 'Admin') {
-        await refreshReports()
-      }
-      connectLiveUpdates()
+      await applyAuthSession(auth, `Welcome, ${auth.username} (${auth.role})`)
+    } finally {
+      isLoggingIn.value = false
+    }
+  }
+
+  async function registerAccount(username, password) {
+    if (isLoggingIn.value) return
+    isLoggingIn.value = true
+    try {
+      const auth = await sportsbookApi.register(username, password)
+      await applyAuthSession(auth, `Account created! Welcome ${auth.username} (+$10,000 demo balance)`)
     } finally {
       isLoggingIn.value = false
     }
@@ -71,6 +89,7 @@ export const useSportsbookStore = defineStore('sportsbook', () => {
     setAuthToken('')
     sessionStorage.removeItem(SESSION_KEY)
     isAuthenticated.value = false
+    authUserId.value = 1
     authRole.value = ''
     authUsername.value = ''
     selectedBet.value = null
@@ -180,10 +199,11 @@ export const useSportsbookStore = defineStore('sportsbook', () => {
   async function refreshAll(retryOnce = true) {
     isLoading.value = true
     try {
+      const uid = authUserId.value || 1
       const [userData, matchesData, betsData] = await Promise.all([
-        sportsbookApi.getUser(1),
+        sportsbookApi.getUser(uid),
         sportsbookApi.getMatches(),
-        sportsbookApi.getUserBets(1)
+        sportsbookApi.getUserBets(uid)
       ])
       user.value = userData
       matches.value = matchesData
@@ -307,12 +327,14 @@ export const useSportsbookStore = defineStore('sportsbook', () => {
     isLoggingIn,
     isLiveConnected,
     isAuthenticated,
+    authUserId,
     authRole,
     authUsername,
     toast,
     showToast,
     restoreSession,
     loginWithCredentials,
+    registerAccount,
     logout,
     connectLiveUpdates,
     refreshAll,

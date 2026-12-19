@@ -23,6 +23,15 @@ public class AuthController : ControllerBase
         return Ok(result);
     }
 
+    /// <summary>Register a new Player account (PBKDF2 hashed password, $10,000 demo balance) and issue a signed JWT.</summary>
+    [AllowAnonymous]
+    [HttpPost("register")]
+    public async Task<IActionResult> Register([FromBody] RegisterRequest request)
+    {
+        var result = await _authService.RegisterAsync(request);
+        return Created($"/api/users/{result.UserId}", result);
+    }
+
     /// <summary>One-click demo role login (Player or Trader) issuing a real signed JWT for live evaluation.</summary>
     [AllowAnonymous]
     [HttpPost("demo-login")]

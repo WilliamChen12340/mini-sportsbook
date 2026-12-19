@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using MiniSportsbook.Api.Models;
@@ -30,20 +31,29 @@ public class UsersController : ControllerBase
     private readonly IBettingService _bettingService;
     public UsersController(IBettingService bettingService) => _bettingService = bettingService;
 
-    /// <summary>Get user profile and wallet balance.</summary>
+    /// <summary>Get user profile and wallet balance (enforces ownership to prevent IDOR).</summary>
     [HttpGet("{id:int}")]
     public async Task<IActionResult> GetUser(int id)
     {
+        if (!CanAccessUser(id)) return Forbid();
         var user = await _bettingService.GetUserAsync(id);
         return Ok(new { user.Id, user.Username, user.Balance, user.CreatedAt });
     }
 
-    /// <summary>Top up demo wallet balance.</summary>
+    /// <summary>Top up demo wallet balance (enforces ownership to prevent IDOR).</summary>
     [HttpPost("{id:int}/topup")]
     public async Task<IActionResult> TopUp(int id, [FromBody] TopUpRequest request)
     {
+        if (!CanAccessUser(id)) return Forbid();
         var user = await _bettingService.TopUpAsync(id, request.Amount);
         return Ok(new { user.Id, user.Username, user.Balance });
+    }
+
+    private bool CanAccessUser(int targetUserId)
+    {
+        if (User.IsInRole("Trader") || User.IsInRole("Admin")) return true;
+        var claimId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        return int.TryParse(claimId, out var currentId) && currentId == targetUserId;
     }
 }
 
@@ -55,19 +65,33 @@ public class BetsController : ControllerBase
     private readonly IBettingService _bettingService;
     public BetsController(IBettingService bettingService) => _bettingService = bettingService;
 
-    /// <summary>Place a bet (idempotency guard, ACID transaction, and optimistic concurrency lock).</summary>
+    /// <summary>Place a bet (idempotency guard, ACID transaction, optimistic lock, and ownership check).</summary>
     [HttpPost]
     public async Task<IActionResult> PlaceBet([FromBody] PlaceBetRequest request)
     {
-        var bet = await _bettingService.PlaceBetAsync(request);
+        var claimId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (!int.TryParse(claimId, out var currentUserId)) return Forbid();
+
+        // Always bind bet ownership to the authenticated JWT user unless Trader/Admin
+        var effectiveUserId = (User.IsInRole("Trader") || User.IsInRole("Admin")) ? request.UserId : currentUserId;
+        var boundRequest = request with { UserId = effectiveUserId };
+
+        var bet = await _bettingService.PlaceBetAsync(boundRequest);
         return Created($"/api/bets/{bet.Id}", bet);
     }
 
-    /// <summary>Get user's bet history.</summary>
+    /// <summary>Get user's bet history (enforces ownership to prevent IDOR).</summary>
     [HttpGet]
-    public async Task<IActionResult> GetUserBets([FromQuery] int userId = 1)
+    public async Task<IActionResult> GetUserBets([FromQuery] int? userId = null)
     {
-        var bets = await _bettingService.GetUserBetsAsync(userId);
+        var claimId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (!int.TryParse(claimId, out var currentUserId)) return Forbid();
+
+        var targetUserId = userId ?? currentUserId;
+        if (targetUserId != currentUserId && !User.IsInRole("Trader") && !User.IsInRole("Admin"))
+            return Forbid();
+
+        var bets = await _bettingService.GetUserBetsAsync(targetUserId);
         return Ok(bets);
     }
 }
