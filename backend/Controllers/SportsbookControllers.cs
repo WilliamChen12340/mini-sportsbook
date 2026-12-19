@@ -29,7 +29,13 @@ public class MatchesController : ControllerBase
 public class UsersController : ControllerBase
 {
     private readonly IBettingService _bettingService;
-    public UsersController(IBettingService bettingService) => _bettingService = bettingService;
+    private readonly IAuthService _authService;
+
+    public UsersController(IBettingService bettingService, IAuthService authService)
+    {
+        _bettingService = bettingService;
+        _authService = authService;
+    }
 
     /// <summary>Get user profile and wallet balance (enforces ownership to prevent IDOR).</summary>
     [HttpGet("{id:int}")]
@@ -47,6 +53,17 @@ public class UsersController : ControllerBase
         if (!CanAccessUser(id)) return Forbid();
         var user = await _bettingService.TopUpAsync(id, request.Amount);
         return Ok(new { user.Id, user.Username, user.Balance });
+    }
+
+    /// <summary>Self-delete (soft-delete & anonymize) the authenticated Player's own account.</summary>
+    [HttpDelete("me")]
+    public async Task<IActionResult> DeleteOwnAccount()
+    {
+        var claimId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (!int.TryParse(claimId, out var currentUserId)) return Forbid();
+
+        var result = await _authService.DeleteOwnAccountAsync(currentUserId);
+        return Ok(result);
     }
 
     private bool CanAccessUser(int targetUserId)

@@ -16,6 +16,19 @@ function handleLogout() {
   router.push('/login')
 }
 
+async function handleDeleteAccount() {
+  const ok = window.confirm(
+    `Delete account "${store.authUsername}"?\n\nThis will deactivate & anonymize your account (settled bet history is preserved for audit compliance). Accounts with unsettled pending bets cannot be deleted.`
+  )
+  if (!ok) return
+  try {
+    await store.deleteOwnAccount()
+    await router.push('/login')
+  } catch (err) {
+    store.showToast(err.message, 'error')
+  }
+}
+
 onMounted(async () => {
   if (store.isAuthenticated || store.restoreSession()) {
     await store.refreshAll()
@@ -68,6 +81,13 @@ onMounted(async () => {
           <span class="role-tag admin">Trader</span>
         </div>
         <button v-if="!isTrader" class="topup-btn" @click="store.topUp(1000)">+ $1,000</button>
+        <button
+          v-if="!isTrader && store.authUsername !== 'DemoPlayer'"
+          class="danger-btn"
+          @click="handleDeleteAccount"
+        >
+          Delete Account
+        </button>
         <button class="secondary-btn" @click="handleLogout">Sign Out</button>
       </div>
     </header>

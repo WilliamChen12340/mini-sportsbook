@@ -207,6 +207,43 @@ public class BettingServiceTests : IDisposable
             authService.RegisterAsync(new RegisterRequest("NewPlayer01", "Another@2026")));
         Assert.Equal(StatusCodes.Status409Conflict, dupEx.StatusCode);
     }
+
+    [Fact]
+    public async Task AuthService_DeleteOwnAccount_BlocksPendingBetsAndSoftDeletesAfterSettlement()
+    {
+        var config = new ConfigurationBuilder().Build();
+        var authService = new AuthService(_db, config, _cache);
+
+        // Built-in DemoPlayer cannot be self-deleted
+        var demoEx = await Assert.ThrowsAsync<DomainException>(() => authService.DeleteOwnAccountAsync(1));
+        Assert.Contains("Built-in", demoEx.Message);
+
+        // Register a new player and place a bet
+        var reg = await authService.RegisterAsync(new RegisterRequest("TempPlayer", "Temp@1234"));
+        var match = await _db.Matches.FirstAsync(m => m.League == "NBA");
+        await _service.PlaceBetAsync(new PlaceBetRequest(reg.UserId, match.Id, "Home", 100.00m, "temp-bet-key"));
+
+        // Must fail with 409 Conflict while bet is Pending
+        var pendingEx = await Assert.ThrowsAsync<DomainException>(() => authService.DeleteOwnAccountAsync(reg.UserId));
+        Assert.Equal(StatusCodes.Status409Conflict, pendingEx.StatusCode);
+
+        // Settle the match, then self-delete should succeed (soft-delete + anonymize)
+        await _service.SettleMatchAsync(match.Id, new SettleMatchRequest("Home"));
+        await authService.DeleteOwnAccountAsync(reg.UserId);
+
+        var deletedUser = await _db.Users.AsNoTracking().FirstAsync(u => u.Id == reg.UserId);
+        Assert.True(deletedUser.IsDeleted);
+        Assert.StartsWith("deleted_", deletedUser.Username);
+        Assert.Equal(string.Empty, deletedUser.PasswordHash);
+
+        // Historical bet must still be preserved for audit compliance
+        Assert.Equal(1, await _db.Bets.CountAsync(b => b.UserId == reg.UserId));
+
+        // Soft-deleted user can no longer log in
+        var loginEx = await Assert.ThrowsAsync<DomainException>(() =>
+            authService.LoginAsync(new LoginRequest("TempPlayer", "Temp@1234")));
+        Assert.Equal(StatusCodes.Status401Unauthorized, loginEx.StatusCode);
+    }
 }
 
 /// <summary>

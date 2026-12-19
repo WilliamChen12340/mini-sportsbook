@@ -44,6 +44,7 @@ export const sportsbookApi = {
   getMatches: () => api.get('/matches'),
   getUser: (userId = 1) => api.get(`/users/${userId}`),
   topUp: (userId, amount) => api.post(`/users/${userId}/topup`, { amount }),
+  deleteOwnAccount: () => api.delete('/users/me'),
   placeBet: (payload) => api.post('/bets', payload),
   getUserBets: (userId = 1) => api.get('/bets', { params: { userId } }),
   updateOdds: (matchId, payload) => api.put(`/admin/matches/${matchId}/odds`, payload),

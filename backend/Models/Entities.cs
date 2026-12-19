@@ -29,6 +29,11 @@ public class User
     [Timestamp]
     public byte[] RowVersion { get; set; } = Array.Empty<byte>();
 
+    /// <summary>Soft-delete flag: preserves settled bet history for financial audit compliance.</summary>
+    public bool IsDeleted { get; set; } = false;
+
+    public DateTime? DeletedAt { get; set; }
+
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
     public ICollection<Bet> Bets { get; set; } = new List<Bet>();

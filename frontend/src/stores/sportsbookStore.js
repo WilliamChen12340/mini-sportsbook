@@ -98,6 +98,20 @@ export const useSportsbookStore = defineStore('sportsbook', () => {
     showToast('Signed out')
   }
 
+  async function deleteOwnAccount() {
+    const res = await withSlowDbNotice(() => sportsbookApi.deleteOwnAccount())
+    setAuthToken('')
+    sessionStorage.removeItem(SESSION_KEY)
+    isAuthenticated.value = false
+    authUserId.value = 1
+    authRole.value = ''
+    authUsername.value = ''
+    selectedBet.value = null
+    reports.value = []
+    bets.value = []
+    showToast(res.message || 'Account deleted.')
+  }
+
   async function withSlowDbNotice(action) {
     let noticeTimer = setTimeout(() => {
       isDbWakingUp.value = true
@@ -336,6 +350,7 @@ export const useSportsbookStore = defineStore('sportsbook', () => {
     loginWithCredentials,
     registerAccount,
     logout,
+    deleteOwnAccount,
     connectLiveUpdates,
     refreshAll,
     refreshReports,

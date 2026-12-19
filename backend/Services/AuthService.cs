@@ -16,6 +16,7 @@ public interface IAuthService
     Task<AuthResponse> LoginAsync(LoginRequest request);
     Task<AuthResponse> RegisterAsync(RegisterRequest request);
     Task<AuthResponse> DemoLoginAsync(string role);
+    Task<object> DeleteOwnAccountAsync(int userId);
 }
 
 /// <summary>
@@ -64,7 +65,7 @@ public class AuthService : IAuthService
     {
         var user = await GetUserByUsernameAsync(request.Username.Trim());
 
-        if (user is null || string.IsNullOrEmpty(user.PasswordHash))
+        if (user is null || user.IsDeleted || string.IsNullOrEmpty(user.PasswordHash))
             throw new DomainException("Invalid username or password.", StatusCodes.Status401Unauthorized);
 
         var verify = _passwordHasher.VerifyHashedPassword(user, user.PasswordHash, request.Password);
@@ -109,6 +110,44 @@ public class AuthService : IAuthService
 
         _cache.Set($"sportsbook:auth:{user.Username}", user, AuthCacheOptions);
         return IssueToken(user);
+    }
+
+    /// <summary>
+    /// Soft-deletes and anonymizes a Player account while preserving settled bet history for audit compliance.
+    /// Rejects deletion if the player has any unsettled Pending bets or is a built-in demo account.
+    /// </summary>
+    public async Task<object> DeleteOwnAccountAsync(int userId)
+    {
+        var user = await _db.Users.FirstOrDefaultAsync(u => u.Id == userId);
+        if (user is null || user.IsDeleted)
+            throw new DomainException("Account not found.", StatusCodes.Status404NotFound);
+
+        if (user.Username is "DemoPlayer" or "DemoTrader" || user.Role != "Player")
+            throw new DomainException("Built-in demo and trader accounts cannot be self-deleted.");
+
+        var hasPendingBets = await _db.Bets.AsNoTracking()
+            .AnyAsync(b => b.UserId == userId && b.Status == "Pending");
+        if (hasPendingBets)
+            throw new DomainException(
+                "Cannot delete account while you have unsettled pending bets. Wait for settlement first.",
+                StatusCodes.Status409Conflict);
+
+        var oldUsername = user.Username;
+        user.IsDeleted = true;
+        user.DeletedAt = DateTime.UtcNow;
+        user.Username = $"deleted_{user.Id}_{DateTime.UtcNow:yyyyMMddHHmmss}";
+        user.PasswordHash = string.Empty;
+
+        await _db.SaveChangesAsync();
+
+        _cache.Remove($"sportsbook:auth:{oldUsername}");
+        _cache.Remove($"sportsbook:user:{userId}");
+        _cache.Remove($"sportsbook:bets:{userId}");
+
+        return new
+        {
+            message = "Account soft-deleted and anonymized. Settled bet history is preserved for audit compliance."
+        };
     }
 
     public async Task<AuthResponse> DemoLoginAsync(string role)

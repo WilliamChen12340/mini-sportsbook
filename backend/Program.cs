@@ -114,7 +114,7 @@ using (var scope = app.Services.CreateScope())
         {
             await db.Database.EnsureCreatedAsync();
 
-            // Idempotent schema upgrade for existing SQL Server databases created before Role/PasswordHash existed
+            // Idempotent schema upgrade for existing SQL Server databases created before Role/PasswordHash/IsDeleted existed
             if (db.Database.IsSqlServer())
             {
                 await db.Database.ExecuteSqlRawAsync("""
@@ -122,6 +122,10 @@ using (var scope = app.Services.CreateScope())
                         ALTER TABLE Users ADD Role NVARCHAR(32) NOT NULL DEFAULT 'Player';
                     IF COL_LENGTH('Users', 'PasswordHash') IS NULL
                         ALTER TABLE Users ADD PasswordHash NVARCHAR(512) NOT NULL DEFAULT '';
+                    IF COL_LENGTH('Users', 'IsDeleted') IS NULL
+                        ALTER TABLE Users ADD IsDeleted BIT NOT NULL DEFAULT 0;
+                    IF COL_LENGTH('Users', 'DeletedAt') IS NULL
+                        ALTER TABLE Users ADD DeletedAt DATETIME2 NULL;
                     """);
             }
 
