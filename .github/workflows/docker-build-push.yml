@@ -58,4 +58,6 @@ jobs:
             --name mini-sportsbook-api-aca \
             --resource-group rg-mini-sportsbook \
             --image ghcr.io/williamchen12340/mini-sportsbook-api:${{ github.sha }} \
+            --min-replicas 1 \
+            --max-replicas 1 \
             --revision-suffix "sha-${SHORT_SHA}"
