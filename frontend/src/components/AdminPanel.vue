@@ -34,31 +34,12 @@ function saveOdds(matchId) {
 
 <template>
   <div class="admin-layout">
-    <div v-if="store.authRole !== 'Trader'" class="panel rbac-lock-panel">
-      <div class="demo-rbac-banner">
-        <strong>403 Forbidden — RBAC Protected Area</strong><br />
-        Currently authenticated as <code>{{ store.authUsername }}</code> (JWT Role: <code>{{ store.authRole }}</code>).
-        All <code>/api/admin/*</code> and <code>/api/reports/*</code> endpoints enforce
-        <code>[Authorize(Roles = "Trader,Admin")]</code> on the ASP.NET Core backend.
-      </div>
-      <div class="rbac-actions">
-        <button class="submit-btn" :disabled="store.isSwitchingRole" @click="store.switchRole('Trader')">
-          Switch to Trader JWT (Unlock Console)
-        </button>
-        <button class="secondary-btn" @click="store.testForbiddenAsPlayer()">
-          Test 403 Forbidden API Call
-        </button>
-      </div>
+    <div class="demo-rbac-banner authorized">
+      <strong>Authenticated as {{ store.authUsername }} ({{ store.authRole }})</strong> —
+      Protected by JWT Bearer &amp; <code>[Authorize(Roles = "Trader,Admin")]</code>.
     </div>
 
-    <template v-else>
-      <div class="demo-rbac-banner authorized">
-        <strong>Authenticated as {{ store.authUsername }} (JWT Role: {{ store.authRole }})</strong> —
-        Authorized via <code>Authorization: Bearer &lt;JWT&gt;</code> &amp;
-        <code>[Authorize(Roles = "Trader,Admin")]</code>.
-      </div>
-
-      <section class="panel">
+    <section class="panel">
       <div class="panel-header">
         <h2>Trader Console (Odds / Lock Market / Settle)</h2>
         <button class="secondary-btn" @click="store.resetDemo()">Reset Demo Data</button>
@@ -139,6 +120,5 @@ function saveOdds(matchId) {
         </tbody>
       </table>
     </section>
-    </template>
   </div>
 </template>

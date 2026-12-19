@@ -16,42 +16,67 @@ export const useSportsbookStore = defineStore('sportsbook', () => {
   const isLoading = ref(false)
   const isSubmitting = ref(false)
   const isDbWakingUp = ref(false)
-  const isSwitchingRole = ref(false)
+  const isLoggingIn = ref(false)
   const isLiveConnected = ref(false)
-  const authRole = ref('Player')
-  const authUsername = ref('DemoPlayer')
+  const isAuthenticated = ref(false)
+  const authRole = ref('')
+  const authUsername = ref('')
   const toast = ref({ show: false, type: 'success', message: '' })
 
-  async function initAuthAndLoad() {
-    isLoading.value = true
+  const SESSION_KEY = 'mini_sportsbook_auth'
+
+  function restoreSession() {
     try {
-      const auth = await sportsbookApi.demoLogin('Player')
-      setAuthToken(auth.token)
-      authRole.value = auth.role
-      authUsername.value = auth.username
+      const raw = sessionStorage.getItem(SESSION_KEY)
+      if (!raw) return false
+      const saved = JSON.parse(raw)
+      if (!saved?.token || !saved?.role) return false
+      if (saved.expiresAt && new Date(saved.expiresAt) <= new Date()) {
+        sessionStorage.removeItem(SESSION_KEY)
+        return false
+      }
+      setAuthToken(saved.token)
+      authRole.value = saved.role
+      authUsername.value = saved.username
+      isAuthenticated.value = true
+      return true
     } catch {
-      // Fallback gracefully if backend is still deploying; refreshAll will surface status
+      sessionStorage.removeItem(SESSION_KEY)
+      return false
     }
-    await refreshAll()
   }
 
-  async function switchRole(role) {
-    if (isSwitchingRole.value) return
-    isSwitchingRole.value = true
+  async function loginWithCredentials(username, password) {
+    if (isLoggingIn.value) return
+    isLoggingIn.value = true
     try {
-      const auth = await sportsbookApi.demoLogin(role)
+      const auth = await sportsbookApi.login(username, password)
       setAuthToken(auth.token)
       authRole.value = auth.role
       authUsername.value = auth.username
-      showToast(`Signed in as ${auth.username} (JWT role: ${auth.role})`)
-      if (auth.role === 'Trader') {
+      isAuthenticated.value = true
+      sessionStorage.setItem(SESSION_KEY, JSON.stringify(auth))
+      showToast(`Welcome, ${auth.username} (${auth.role})`)
+      await refreshAll()
+      if (auth.role === 'Trader' || auth.role === 'Admin') {
         await refreshReports()
       }
-    } catch (err) {
-      showToast(`Role switch failed: ${err.message}`, 'error')
+      connectLiveUpdates()
     } finally {
-      isSwitchingRole.value = false
+      isLoggingIn.value = false
     }
+  }
+
+  function logout() {
+    setAuthToken('')
+    sessionStorage.removeItem(SESSION_KEY)
+    isAuthenticated.value = false
+    authRole.value = ''
+    authUsername.value = ''
+    selectedBet.value = null
+    reports.value = []
+    bets.value = []
+    showToast('Signed out')
   }
 
   async function withSlowDbNotice(action) {
@@ -183,15 +208,6 @@ export const useSportsbookStore = defineStore('sportsbook', () => {
     }
   }
 
-  async function testForbiddenAsPlayer() {
-    try {
-      await sportsbookApi.getHotMatchReports()
-      showToast('Authorized: Reports loaded successfully.')
-    } catch (err) {
-      showToast(err.message, 'error')
-    }
-  }
-
   function selectOdds(match, selection) {
     if (match.status !== 'Open') return
     const map = {
@@ -288,15 +304,16 @@ export const useSportsbookStore = defineStore('sportsbook', () => {
     isLoading,
     isSubmitting,
     isDbWakingUp,
-    isSwitchingRole,
+    isLoggingIn,
     isLiveConnected,
+    isAuthenticated,
     authRole,
     authUsername,
     toast,
     showToast,
-    initAuthAndLoad,
-    switchRole,
-    testForbiddenAsPlayer,
+    restoreSession,
+    loginWithCredentials,
+    logout,
     connectLiveUpdates,
     refreshAll,
     refreshReports,
