@@ -51,6 +51,24 @@ jobs:
         with:
           creds: ${{ secrets.AZURE_CREDENTIALS }}
 
+      - name: Ensure internal Redis container exists in env-mini-sportsbook
+        run: |
+          if ! az containerapp show --name mini-sportsbook-redis --resource-group rg-mini-sportsbook >/dev/null 2>&1; then
+            az containerapp create \
+              --name mini-sportsbook-redis \
+              --resource-group rg-mini-sportsbook \
+              --environment env-mini-sportsbook \
+              --image redis:7-alpine \
+              --ingress internal \
+              --transport tcp \
+              --target-port 6379 \
+              --exposed-port 6379 \
+              --cpu 0.25 \
+              --memory 0.5Gi \
+              --min-replicas 1 \
+              --max-replicas 1
+          fi
+
       - name: Deploy new revision to Azure Container Apps
         run: |
           SHORT_SHA="${GITHUB_SHA::7}"
@@ -58,6 +76,7 @@ jobs:
             --name mini-sportsbook-api-aca \
             --resource-group rg-mini-sportsbook \
             --image ghcr.io/williamchen12340/mini-sportsbook-api:${{ github.sha }} \
+            --set-env-vars "ConnectionStrings__Redis=mini-sportsbook-redis:6379" \
             --min-replicas 1 \
-            --max-replicas 1 \
+            --max-replicas 3 \
             --revision-suffix "sha-${SHORT_SHA}"

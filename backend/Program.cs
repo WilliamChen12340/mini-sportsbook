@@ -11,10 +11,34 @@ using MiniSportsbook.Api.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// 1. Register Controllers, SignalR (real-time push), MemoryCache, and Swagger (with JWT Bearer Authorize button)
+// 1. Register Controllers, SignalR (with optional Redis Backplane), Distributed Cache (Redis or Memory fallback), and Swagger
 builder.Services.AddControllers();
-builder.Services.AddSignalR();
-builder.Services.AddMemoryCache();
+var redisConnection = builder.Configuration.GetConnectionString("Redis")
+    ?? builder.Configuration["Redis:ConnectionString"];
+
+var signalRBuilder = builder.Services.AddSignalR();
+if (!string.IsNullOrWhiteSpace(redisConnection))
+{
+    builder.Services.AddStackExchangeRedisCache(options =>
+    {
+        var configOptions = StackExchange.Redis.ConfigurationOptions.Parse(redisConnection);
+        configOptions.AbortOnConnectFail = false;
+        configOptions.ConnectTimeout = 3000;
+        options.ConfigurationOptions = configOptions;
+        options.InstanceName = "MiniSportsbook:";
+    });
+
+    signalRBuilder.AddStackExchangeRedis(redisConnection, options =>
+    {
+        options.Configuration.AbortOnConnectFail = false;
+        options.Configuration.ConnectTimeout = 3000;
+        options.Configuration.ChannelPrefix = StackExchange.Redis.RedisChannel.Literal("MiniSportsbook");
+    });
+}
+else
+{
+    builder.Services.AddDistributedMemoryCache();
+}
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(options =>
 {
@@ -169,7 +193,12 @@ if (app.Environment.IsDevelopment() || builder.Configuration.GetValue<bool>("Ena
 app.UseCors("AllowFrontend");
 app.UseAuthentication();
 app.UseAuthorization();
-app.MapGet("/health", () => Results.Ok(new { status = "ok", timestamp = DateTime.UtcNow }));
+app.MapGet("/health", () => Results.Ok(new
+{
+    status = "ok",
+    cache = string.IsNullOrWhiteSpace(redisConnection) ? "in-memory" : "redis",
+    timestamp = DateTime.UtcNow
+}));
 app.MapHub<SportsbookHub>("/hubs/sportsbook");
 app.MapControllers();
 

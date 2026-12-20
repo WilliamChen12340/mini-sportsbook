@@ -2,8 +2,10 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Distributed;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Options;
 using MiniSportsbook.Api.Data;
 using MiniSportsbook.Api.Hubs;
 using MiniSportsbook.Api.Middleware;
@@ -17,7 +19,7 @@ public class BettingServiceTests : IDisposable
 {
     private readonly SqliteConnection _connection;
     private readonly TestSportsbookDbContext _db;
-    private readonly MemoryCache _cache;
+    private readonly IDistributedCache _cache;
     private readonly BettingService _service;
 
     public BettingServiceTests()
@@ -41,13 +43,12 @@ public class BettingServiceTests : IDisposable
             })
             .Build();
 
-        _cache = new MemoryCache(new MemoryCacheOptions());
+        _cache = new MemoryDistributedCache(Options.Create(new MemoryDistributedCacheOptions()));
         _service = new BettingService(_db, config, new FakeHubContext(), _cache);
     }
 
     public void Dispose()
     {
-        _cache.Dispose();
         _db.Dispose();
         _connection.Dispose();
     }

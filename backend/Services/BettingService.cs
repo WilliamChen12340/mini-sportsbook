@@ -2,7 +2,7 @@ using Dapper;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Caching.Distributed;
 using MiniSportsbook.Api.Data;
 using MiniSportsbook.Api.Hubs;
 using MiniSportsbook.Api.Middleware;
@@ -12,7 +12,7 @@ namespace MiniSportsbook.Api.Services;
 
 /// <summary>
 /// Core sportsbook business logic (registered as Scoped DI, sharing the request-scoped DbContext).
-/// Includes Read-Through IMemoryCache + background Azure SQL warm-up for instant initial page loads.
+/// Includes Read-Through IDistributedCache (Redis in production, Memory fallback locally) + background Azure SQL warm-up.
 /// </summary>
 public class BettingService : IBettingService
 {
@@ -21,7 +21,7 @@ public class BettingService : IBettingService
     private static string UserCacheKey(int userId) => $"sportsbook:user:{userId}";
     private static string BetsCacheKey(int userId) => $"sportsbook:bets:{userId}";
 
-    private static readonly MemoryCacheEntryOptions ReadCacheOptions = new()
+    private static readonly DistributedCacheEntryOptions ReadCacheOptions = new()
     {
         SlidingExpiration = TimeSpan.FromHours(24)
     };
@@ -36,14 +36,14 @@ public class BettingService : IBettingService
 
     private readonly SportsbookDbContext _db;
     private readonly IHubContext<SportsbookHub> _hub;
-    private readonly IMemoryCache _cache;
+    private readonly IDistributedCache _cache;
     private readonly string _connectionString;
 
     public BettingService(
         SportsbookDbContext db,
         IConfiguration configuration,
         IHubContext<SportsbookHub> hub,
-        IMemoryCache cache)
+        IDistributedCache cache)
     {
         _db = db;
         _hub = hub;
@@ -91,22 +91,38 @@ public class BettingService : IBettingService
         });
     }
 
-    private void InvalidateReadCache(int? userId = null)
+    private async Task InvalidateReadCacheAsync(int? userId = null, IEnumerable<int>? extraUserIds = null)
     {
-        _cache.Remove(MatchesCacheKey);
-        _cache.Remove(ReportsCacheKey);
-        _cache.Remove(UserCacheKey(1));
-        _cache.Remove(BetsCacheKey(1));
-        if (userId.HasValue && userId.Value != 1)
+        var keys = new HashSet<string>
         {
-            _cache.Remove(UserCacheKey(userId.Value));
-            _cache.Remove(BetsCacheKey(userId.Value));
+            MatchesCacheKey,
+            ReportsCacheKey,
+            UserCacheKey(1),
+            BetsCacheKey(1)
+        };
+
+        if (userId.HasValue)
+        {
+            keys.Add(UserCacheKey(userId.Value));
+            keys.Add(BetsCacheKey(userId.Value));
         }
+
+        if (extraUserIds is not null)
+        {
+            foreach (var id in extraUserIds)
+            {
+                keys.Add(UserCacheKey(id));
+                keys.Add(BetsCacheKey(id));
+            }
+        }
+
+        await Task.WhenAll(keys.Select(k => _cache.RemoveSafeAsync(k)));
     }
 
     public async Task<List<Match>> GetMatchesAsync()
     {
-        if (_cache.TryGetValue(MatchesCacheKey, out List<Match>? cached) && cached is not null)
+        var cached = await _cache.GetJsonAsync<List<Match>>(MatchesCacheKey);
+        if (cached is not null)
         {
             TriggerBackgroundDbWarmupIfIdle();
             return cached;
@@ -119,14 +135,15 @@ public class BettingService : IBettingService
             .ToListAsync();
 
         TouchDbActivity();
-        _cache.Set(MatchesCacheKey, matches, ReadCacheOptions);
+        await _cache.SetJsonAsync(MatchesCacheKey, matches, ReadCacheOptions);
         return matches;
     }
 
     public async Task<User> GetUserAsync(int userId)
     {
         var key = UserCacheKey(userId);
-        if (_cache.TryGetValue(key, out User? cached) && cached is not null)
+        var cached = await _cache.GetJsonAsync<User>(key);
+        if (cached is not null)
         {
             TriggerBackgroundDbWarmupIfIdle();
             return cached;
@@ -137,7 +154,7 @@ public class BettingService : IBettingService
         if (user is null)
             throw new DomainException($"User not found (ID: {userId}).", StatusCodes.Status404NotFound);
 
-        _cache.Set(key, user, ReadCacheOptions);
+        await _cache.SetJsonAsync(key, user, ReadCacheOptions);
         return user;
     }
 
@@ -150,7 +167,7 @@ public class BettingService : IBettingService
         user.Balance += amount;
         await _db.SaveChangesAsync();
         TouchDbActivity();
-        InvalidateReadCache(userId);
+        await InvalidateReadCacheAsync(userId);
         return user;
     }
 
@@ -244,7 +261,7 @@ public class BettingService : IBettingService
 
             bet.Match = match;
             TouchDbActivity();
-            InvalidateReadCache(request.UserId);
+            await InvalidateReadCacheAsync(request.UserId);
             return ToBetResponse(bet);
         });
     }
@@ -252,7 +269,8 @@ public class BettingService : IBettingService
     public async Task<List<BetResponse>> GetUserBetsAsync(int userId)
     {
         var key = BetsCacheKey(userId);
-        if (_cache.TryGetValue(key, out List<BetResponse>? cached) && cached is not null)
+        var cached = await _cache.GetJsonAsync<List<BetResponse>>(key);
+        if (cached is not null)
         {
             TriggerBackgroundDbWarmupIfIdle();
             return cached;
@@ -268,7 +286,7 @@ public class BettingService : IBettingService
 
         var result = bets.Select(ToBetResponse).ToList();
         TouchDbActivity();
-        _cache.Set(key, result, ReadCacheOptions);
+        await _cache.SetJsonAsync(key, result, ReadCacheOptions);
         return result;
     }
 
@@ -299,7 +317,7 @@ public class BettingService : IBettingService
 
         await _db.SaveChangesAsync();
         TouchDbActivity();
-        InvalidateReadCache();
+        await InvalidateReadCacheAsync();
         await _hub.Clients.All.SendAsync("MarketUpdated", match);
         return match;
     }
@@ -364,7 +382,7 @@ public class BettingService : IBettingService
             await _db.SaveChangesAsync();
             await tx.CommitAsync();
             TouchDbActivity();
-            InvalidateReadCache();
+            await InvalidateReadCacheAsync(extraUserIds: pendingBets.Select(b => b.UserId).Distinct());
 
             var summary = new
             {
@@ -381,11 +399,12 @@ public class BettingService : IBettingService
     }
 
     /// <summary>
-    /// Hot matches analytics report: uses Dapper with raw T-SQL aggregation, IMemoryCache, and EF ExecutionStrategy retry for Azure SQL Serverless resume.
+    /// Hot matches analytics report: uses Dapper with raw T-SQL aggregation, IDistributedCache, and EF ExecutionStrategy retry for Azure SQL Serverless resume.
     /// </summary>
     public async Task<List<HotMatchReportDto>> GetHotMatchReportsAsync()
     {
-        if (_cache.TryGetValue(ReportsCacheKey, out List<HotMatchReportDto>? cached) && cached is not null)
+        var cached = await _cache.GetJsonAsync<List<HotMatchReportDto>>(ReportsCacheKey);
+        if (cached is not null)
         {
             TriggerBackgroundDbWarmupIfIdle();
             return cached;
@@ -416,7 +435,7 @@ public class BettingService : IBettingService
         });
 
         TouchDbActivity();
-        _cache.Set(ReportsCacheKey, result, ReadCacheOptions);
+        await _cache.SetJsonAsync(ReportsCacheKey, result, ReadCacheOptions);
         return result;
     }
 
@@ -450,12 +469,7 @@ public class BettingService : IBettingService
             await tx.CommitAsync();
             TouchDbActivity();
 
-            InvalidateReadCache();
-            foreach (var player in activePlayers)
-            {
-                _cache.Remove(UserCacheKey(player.Id));
-                _cache.Remove(BetsCacheKey(player.Id));
-            }
+            await InvalidateReadCacheAsync(extraUserIds: activePlayers.Select(p => p.Id));
 
             await _hub.Clients.All.SendAsync("DemoReset");
             return new { message = "Demo data reset successfully.", balance = 10000.00m, resetPlayers = activePlayers.Count };

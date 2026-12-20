@@ -3,7 +3,7 @@ using System.Security.Claims;
 using System.Text;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Caching.Distributed;
 using Microsoft.IdentityModel.Tokens;
 using MiniSportsbook.Api.Data;
 using MiniSportsbook.Api.Middleware;
@@ -28,37 +28,42 @@ public class AuthService : IAuthService
     public const string DefaultIssuer = "MiniSportsbook.Api";
     public const string DefaultAudience = "MiniSportsbook.Client";
 
-    private static readonly MemoryCacheEntryOptions AuthCacheOptions = new()
+    private sealed record CachedAuthUser(int Id, string Username, string Role, string PasswordHash, bool IsDeleted);
+
+    private static readonly DistributedCacheEntryOptions AuthCacheOptions = new()
     {
         SlidingExpiration = TimeSpan.FromHours(24)
     };
 
     private readonly SportsbookDbContext _db;
     private readonly IConfiguration _configuration;
-    private readonly IMemoryCache _cache;
+    private readonly IDistributedCache _cache;
     private readonly PasswordHasher<User> _passwordHasher = new();
 
-    public AuthService(SportsbookDbContext db, IConfiguration configuration, IMemoryCache cache)
+    public AuthService(SportsbookDbContext db, IConfiguration configuration, IDistributedCache cache)
     {
         _db = db;
         _configuration = configuration;
         _cache = cache;
     }
 
-    private async Task<User?> GetUserByUsernameAsync(string username)
+    private async Task<CachedAuthUser?> GetUserByUsernameAsync(string username)
     {
         var key = $"sportsbook:auth:{username}";
-        if (_cache.TryGetValue(key, out User? cached) && cached is not null)
+        var cached = await _cache.GetJsonAsync<CachedAuthUser>(key);
+        if (cached is not null)
             return cached;
 
         var user = await _db.Users
             .AsNoTracking()
             .FirstOrDefaultAsync(u => u.Username == username);
 
-        if (user is not null)
-            _cache.Set(key, user, AuthCacheOptions);
+        if (user is null)
+            return null;
 
-        return user;
+        var authUser = new CachedAuthUser(user.Id, user.Username, user.Role, user.PasswordHash, user.IsDeleted);
+        await _cache.SetJsonAsync(key, authUser, AuthCacheOptions);
+        return authUser;
     }
 
     public async Task<AuthResponse> LoginAsync(LoginRequest request)
@@ -68,11 +73,11 @@ public class AuthService : IAuthService
         if (user is null || user.IsDeleted || string.IsNullOrEmpty(user.PasswordHash))
             throw new DomainException("Invalid username or password.", StatusCodes.Status401Unauthorized);
 
-        var verify = _passwordHasher.VerifyHashedPassword(user, user.PasswordHash, request.Password);
+        var verify = _passwordHasher.VerifyHashedPassword(new User { Id = user.Id, Username = user.Username }, user.PasswordHash, request.Password);
         if (verify == PasswordVerificationResult.Failed)
             throw new DomainException("Invalid username or password.", StatusCodes.Status401Unauthorized);
 
-        return IssueToken(user);
+        return IssueToken(user.Id, user.Username, user.Role);
     }
 
     public async Task<AuthResponse> RegisterAsync(RegisterRequest request)
@@ -108,8 +113,9 @@ public class AuthService : IAuthService
             throw new DomainException($"Username '{username}' is already taken.", StatusCodes.Status409Conflict);
         }
 
-        _cache.Set($"sportsbook:auth:{user.Username}", user, AuthCacheOptions);
-        return IssueToken(user);
+        var authUser = new CachedAuthUser(user.Id, user.Username, user.Role, user.PasswordHash, user.IsDeleted);
+        await _cache.SetJsonAsync($"sportsbook:auth:{user.Username}", authUser, AuthCacheOptions);
+        return IssueToken(user.Id, user.Username, user.Role);
     }
 
     /// <summary>
@@ -140,9 +146,9 @@ public class AuthService : IAuthService
 
         await _db.SaveChangesAsync();
 
-        _cache.Remove($"sportsbook:auth:{oldUsername}");
-        _cache.Remove($"sportsbook:user:{userId}");
-        _cache.Remove($"sportsbook:bets:{userId}");
+        await _cache.RemoveSafeAsync($"sportsbook:auth:{oldUsername}");
+        await _cache.RemoveSafeAsync($"sportsbook:user:{userId}");
+        await _cache.RemoveSafeAsync($"sportsbook:bets:{userId}");
 
         return new
         {
@@ -165,10 +171,10 @@ public class AuthService : IAuthService
         if (user is null)
             throw new DomainException($"Demo user '{targetUsername}' not found.", StatusCodes.Status404NotFound);
 
-        return IssueToken(user);
+        return IssueToken(user.Id, user.Username, user.Role);
     }
 
-    private AuthResponse IssueToken(User user)
+    private AuthResponse IssueToken(int userId, string username, string role)
     {
         var keyString = _configuration["Jwt:Key"] ?? DefaultDemoJwtKey;
         var issuer = _configuration["Jwt:Issuer"] ?? DefaultIssuer;
@@ -180,10 +186,10 @@ public class AuthService : IAuthService
 
         var claims = new[]
         {
-            new Claim(JwtRegisteredClaimNames.Sub, user.Id.ToString()),
-            new Claim(ClaimTypes.NameIdentifier, user.Id.ToString()),
-            new Claim(ClaimTypes.Name, user.Username),
-            new Claim(ClaimTypes.Role, user.Role),
+            new Claim(JwtRegisteredClaimNames.Sub, userId.ToString()),
+            new Claim(ClaimTypes.NameIdentifier, userId.ToString()),
+            new Claim(ClaimTypes.Name, username),
+            new Claim(ClaimTypes.Role, role),
             new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString())
         };
 
@@ -196,6 +202,6 @@ public class AuthService : IAuthService
         );
 
         var encoded = new JwtSecurityTokenHandler().WriteToken(token);
-        return new AuthResponse(encoded, user.Id, user.Username, user.Role, expiresAt);
+        return new AuthResponse(encoded, userId, username, role, expiresAt);
     }
 }
