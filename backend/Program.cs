@@ -1,4 +1,5 @@
 using System.Text;
+using Azure.Monitor.OpenTelemetry.AspNetCore;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
@@ -59,6 +60,12 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
         };
     });
 builder.Services.AddAuthorization();
+
+// 1c. Enable OpenTelemetry + Azure Monitor (Application Insights) when configured in Azure
+if (!string.IsNullOrWhiteSpace(builder.Configuration["APPLICATIONINSIGHTS_CONNECTION_STRING"]))
+{
+    builder.Services.AddOpenTelemetry().UseAzureMonitor();
+}
 
 // 2. Register EF Core DbContext (Scoped lifetime: one instance per HTTP request)
 // EnableRetryOnFailure handles transient errors (e.g., Azure SQL Serverless auto-resume)
