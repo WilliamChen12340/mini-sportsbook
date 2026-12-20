@@ -1,6 +1,6 @@
 {
   "navigationFallback": {
     "rewrite": "/index.html",
-    "exclude": ["/assets/*", "/*.{css,js,ico,png,svg,jpg,jpeg,woff2}"]
+    "exclude": ["/assets/*", "/spa-demo.html", "/*.{css,js,ico,png,svg,jpg,jpeg,woff2}"]
   }
 }
