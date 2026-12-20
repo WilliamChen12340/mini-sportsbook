@@ -64,4 +64,15 @@ router.beforeEach((to) => {
   return true
 })
 
+// Auto-recover if an open browser tab requests an outdated lazy-loaded JS chunk after a new deploy
+router.onError((err, to) => {
+  const msg = err?.message || ''
+  if (
+    msg.includes('Failed to fetch dynamically imported module') ||
+    msg.includes('Importing a module script failed')
+  ) {
+    window.location.assign(to.fullPath)
+  }
+})
+
 export default router
