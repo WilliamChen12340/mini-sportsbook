@@ -17,6 +17,7 @@ namespace MiniSportsbook.Api.Services;
 public class BettingService : IBettingService
 {
     private const string MatchesCacheKey = "sportsbook:matches";
+    private const string ReportsCacheKey = "sportsbook:reports";
     private static string UserCacheKey(int userId) => $"sportsbook:user:{userId}";
     private static string BetsCacheKey(int userId) => $"sportsbook:bets:{userId}";
 
@@ -93,6 +94,7 @@ public class BettingService : IBettingService
     private void InvalidateReadCache(int? userId = null)
     {
         _cache.Remove(MatchesCacheKey);
+        _cache.Remove(ReportsCacheKey);
         _cache.Remove(UserCacheKey(1));
         _cache.Remove(BetsCacheKey(1));
         if (userId.HasValue && userId.Value != 1)
@@ -379,10 +381,16 @@ public class BettingService : IBettingService
     }
 
     /// <summary>
-    /// Hot matches analytics report: uses Dapper with raw T-SQL aggregation to demonstrate an EF Core + Dapper hybrid strategy.
+    /// Hot matches analytics report: uses Dapper with raw T-SQL aggregation, IMemoryCache, and EF ExecutionStrategy retry for Azure SQL Serverless resume.
     /// </summary>
     public async Task<List<HotMatchReportDto>> GetHotMatchReportsAsync()
     {
+        if (_cache.TryGetValue(ReportsCacheKey, out List<HotMatchReportDto>? cached) && cached is not null)
+        {
+            TriggerBackgroundDbWarmupIfIdle();
+            return cached;
+        }
+
         const string sql = """
             SELECT
                 m.Id AS MatchId,
@@ -399,10 +407,17 @@ public class BettingService : IBettingService
             ORDER BY TotalStake DESC, m.Id ASC;
             """;
 
-        await using var conn = new SqlConnection(_connectionString);
-        var rows = await conn.QueryAsync<HotMatchReportDto>(sql);
+        var strategy = _db.Database.CreateExecutionStrategy();
+        var result = await strategy.ExecuteAsync(async () =>
+        {
+            await using var conn = new SqlConnection(_connectionString);
+            var rows = await conn.QueryAsync<HotMatchReportDto>(sql);
+            return rows.ToList();
+        });
+
         TouchDbActivity();
-        return rows.ToList();
+        _cache.Set(ReportsCacheKey, result, ReadCacheOptions);
+        return result;
     }
 
     /// <summary>

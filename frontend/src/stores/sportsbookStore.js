@@ -58,7 +58,8 @@ export const useSportsbookStore = defineStore('sportsbook', () => {
     showToast(welcomeText)
     await refreshAll()
     if (auth.role === 'Trader' || auth.role === 'Admin') {
-      await refreshReports()
+      // Load reports without blocking login redirect
+      refreshReports()
     }
     connectLiveUpdates()
   }

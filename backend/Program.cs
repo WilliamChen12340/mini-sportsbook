@@ -137,6 +137,7 @@ using (var scope = app.Services.CreateScope())
             await bettingService.GetMatchesAsync();
             await bettingService.GetUserAsync(1);
             await bettingService.GetUserBetsAsync(1);
+            await bettingService.GetHotMatchReportsAsync();
             await authService.DemoLoginAsync("Player");
             await authService.DemoLoginAsync("Trader");
             break;
