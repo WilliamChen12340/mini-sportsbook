@@ -12,7 +12,7 @@ const routes = [
     path: '/markets',
     name: 'markets',
     component: () => import('../views/MarketsView.vue'),
-    meta: { requiresAuth: true }
+    meta: { public: true }
   },
   {
     path: '/my-bets',

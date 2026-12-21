@@ -35,8 +35,10 @@ onMounted(async () => {
     if (isTrader.value) {
       await store.refreshReports()
     }
-    store.connectLiveUpdates()
+  } else {
+    await store.refreshMatches()
   }
+  store.connectLiveUpdates()
 })
 </script>
 
@@ -46,7 +48,7 @@ onMounted(async () => {
       {{ store.toast.message }}
     </div>
 
-    <header v-if="store.isAuthenticated && route.name !== 'login'" class="topbar">
+    <header v-if="route.name !== 'login'" class="topbar">
       <div class="brand">
         <span class="logo-dot"></span>
         <div>
@@ -59,7 +61,10 @@ onMounted(async () => {
       </div>
 
       <nav class="tabs">
-        <template v-if="!isTrader">
+        <template v-if="!store.isAuthenticated">
+          <RouterLink to="/markets" class="tab-link">Live Markets</RouterLink>
+        </template>
+        <template v-else-if="!isTrader">
           <RouterLink to="/markets" class="tab-link">Markets</RouterLink>
           <RouterLink to="/my-bets" class="tab-link">My Bets ({{ store.bets.length }})</RouterLink>
         </template>
@@ -72,23 +77,28 @@ onMounted(async () => {
       </nav>
 
       <div class="wallet">
-        <div v-if="!isTrader">
-          <span class="wallet-user">{{ store.authUsername }} · Player</span>
-          <strong class="wallet-balance">${{ Number(store.user.balance).toLocaleString() }}</strong>
-        </div>
-        <div v-else>
-          <span class="wallet-user">{{ store.authUsername }}</span>
-          <span class="role-tag admin">Trader</span>
-        </div>
-        <button v-if="!isTrader" class="topup-btn" @click="store.topUp(1000)">+ $1,000</button>
-        <button
-          v-if="!isTrader && store.authUsername !== 'DemoPlayer'"
-          class="danger-btn"
-          @click="handleDeleteAccount"
-        >
-          Delete Account
-        </button>
-        <button class="secondary-btn" @click="handleLogout">Sign Out</button>
+        <template v-if="!store.isAuthenticated">
+          <RouterLink to="/login" class="topup-btn" style="text-decoration: none">Sign In / Demo</RouterLink>
+        </template>
+        <template v-else>
+          <div v-if="!isTrader">
+            <span class="wallet-user">{{ store.authUsername }} · Player</span>
+            <strong class="wallet-balance">${{ Number(store.user.balance).toLocaleString() }}</strong>
+          </div>
+          <div v-else>
+            <span class="wallet-user">{{ store.authUsername }}</span>
+            <span class="role-tag admin">Trader</span>
+          </div>
+          <button v-if="!isTrader" class="topup-btn" @click="store.topUp(1000)">+ $1,000</button>
+          <button
+            v-if="!isTrader && store.authUsername !== 'DemoPlayer'"
+            class="danger-btn"
+            @click="handleDeleteAccount"
+          >
+            Delete Account
+          </button>
+          <button class="secondary-btn" @click="handleLogout">Sign Out</button>
+        </template>
       </div>
     </header>
 

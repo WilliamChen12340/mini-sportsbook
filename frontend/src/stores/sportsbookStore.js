@@ -172,13 +172,22 @@ export const useSportsbookStore = defineStore('sportsbook', () => {
     })
 
     hubConnection.on('MatchSettled', () => {
-      refreshAll()
-      showToast('Match settled! Balances and results updated live.')
+      if (isAuthenticated.value) {
+        refreshAll()
+        showToast('Match settled! Balances and results updated live.')
+      } else {
+        refreshMatches()
+        showToast('Match settled! Market results updated live.')
+      }
     })
 
     hubConnection.on('DemoReset', () => {
       selectedBet.value = null
-      refreshAll()
+      if (isAuthenticated.value) {
+        refreshAll()
+      } else {
+        refreshMatches()
+      }
       showToast('Demo data reset live.')
     })
 
@@ -209,6 +218,22 @@ export const useSportsbookStore = defineStore('sportsbook', () => {
     toastTimer = setTimeout(() => {
       toast.value.show = false
     }, 3500)
+  }
+
+  async function refreshMatches(retryOnce = true) {
+    isLoading.value = true
+    try {
+      matches.value = await sportsbookApi.getMatches()
+    } catch (err) {
+      if (retryOnce) {
+        showToast('Azure SQL is waking up from idle pause, retrying...', 'success')
+        await new Promise((resolve) => setTimeout(resolve, 2500))
+        return await refreshMatches(false)
+      }
+      showToast(`Failed to load matches: ${err.message}`, 'error')
+    } finally {
+      isLoading.value = false
+    }
   }
 
   async function refreshAll(retryOnce = true) {
@@ -353,6 +378,7 @@ export const useSportsbookStore = defineStore('sportsbook', () => {
     logout,
     deleteOwnAccount,
     connectLiveUpdates,
+    refreshMatches,
     refreshAll,
     refreshReports,
     selectOdds,
