@@ -162,15 +162,17 @@ using (var scope = app.Services.CreateScope())
 
             await DbSeeder.SeedAsync(db);
 
-            // Pre-warm read & auth caches so the first visitor gets instant <100ms loads even if Azure SQL later auto-pauses
+            // Pre-warm read & auth caches for both DemoPlayer and DemoTrader so first visits stay <100ms even if Azure SQL auto-pauses
             var bettingService = scope.ServiceProvider.GetRequiredService<IBettingService>();
             var authService = scope.ServiceProvider.GetRequiredService<IAuthService>();
+            var playerAuth = await authService.DemoLoginAsync("Player");
+            var traderAuth = await authService.DemoLoginAsync("Trader");
             await bettingService.GetMatchesAsync();
-            await bettingService.GetUserAsync(1);
-            await bettingService.GetUserBetsAsync(1);
+            await bettingService.GetUserAsync(playerAuth.UserId);
+            await bettingService.GetUserBetsAsync(playerAuth.UserId);
+            await bettingService.GetUserAsync(traderAuth.UserId);
+            await bettingService.GetUserBetsAsync(traderAuth.UserId);
             await bettingService.GetHotMatchReportsAsync();
-            await authService.DemoLoginAsync("Player");
-            await authService.DemoLoginAsync("Trader");
             break;
         }
         catch (Exception ex) when (attempt < 10)
