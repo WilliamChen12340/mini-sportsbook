@@ -1,0 +1,893 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>賽事作業輔助工作台 — 分層檢索決策 + Human-in-the-Loop Demo</title>
+  <style>
+    :root {
+      --bg: #0b1120;
+      --surface: #111827;
+      --surface-2: #1e293b;
+      --border: #273449;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-soft: rgba(56, 189, 248, 0.12);
+      --green: #10b981;
+      --green-soft: rgba(16, 185, 129, 0.15);
+      --amber: #f59e0b;
+      --amber-soft: rgba(245, 158, 11, 0.14);
+      --red: #ef4444;
+      --red-soft: rgba(239, 68, 68, 0.15);
+      --purple: #a78bfa;
+      --purple-soft: rgba(167, 139, 250, 0.15);
+      --radius: 12px;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Noto Sans TC", "Microsoft JhengHei", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.55;
+      min-height: 100vh;
+    }
+
+    header {
+      background: rgba(17, 24, 39, 0.92);
+      border-bottom: 1px solid var(--border);
+      padding: 14px 24px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      backdrop-filter: blur(8px);
+    }
+
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .brand-icon {
+      width: 36px; height: 36px; border-radius: 10px;
+      background: linear-gradient(135deg, #0284c7, #10b981);
+      display: grid; place-items: center; font-weight: 800; font-size: 16px; color: #fff;
+    }
+    .brand h1 { margin: 0; font-size: 17px; font-weight: 700; }
+    .brand .sub { font-size: 12px; color: var(--muted); }
+
+    .header-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .pill {
+      font-size: 12px; padding: 5px 11px; border-radius: 999px;
+      border: 1px solid var(--border); background: var(--surface-2); color: var(--text);
+      display: inline-flex; align-items: center; gap: 6px;
+    }
+    .pill.safe { border-color: rgba(16, 185, 129, 0.4); background: var(--green-soft); color: #6ee7b7; }
+    .pill.btn-kb {
+      cursor: pointer; border-color: rgba(56, 189, 248, 0.45);
+      background: var(--accent-soft); color: #7dd3fc; font-weight: 600; transition: 0.15s;
+    }
+    .pill.btn-kb:hover { background: rgba(56, 189, 248, 0.24); }
+
+    main { max-width: 1460px; margin: 0 auto; padding: 20px 24px 36px; }
+
+    .grid {
+      display: grid;
+      grid-template-columns: 1fr 1.15fr 1.15fr;
+      gap: 18px;
+      align-items: start;
+    }
+    @media (max-width: 1120px) { .grid { grid-template-columns: 1fr; } }
+
+    .card {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 18px;
+      display: flex; flex-direction: column; gap: 14px;
+    }
+    .card-header {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      border-bottom: 1px solid var(--border); padding-bottom: 10px;
+    }
+    .card-title { font-size: 15px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+    .step-badge {
+      font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 6px;
+      background: var(--accent-soft); color: var(--accent);
+    }
+
+    /* Presets */
+    .preset-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    @media (max-width: 560px) { .preset-grid { grid-template-columns: 1fr; } }
+    .preset-btn {
+      text-align: left; background: var(--surface-2); border: 1px solid var(--border);
+      color: var(--text); padding: 10px 11px; border-radius: 10px; cursor: pointer;
+      transition: 0.15s; font-family: inherit;
+    }
+    .preset-btn:hover, .preset-btn.active { border-color: var(--accent); background: rgba(56, 189, 248, 0.11); }
+    .preset-tag {
+      font-size: 10.5px; font-weight: 700; display: inline-block; margin-bottom: 4px;
+      padding: 1px 6px; border-radius: 4px;
+    }
+    .t-case { background: var(--green-soft); color: #6ee7b7; }
+    .t-sop { background: var(--amber-soft); color: #fcd34d; }
+    .t-rule { background: var(--accent-soft); color: #7dd3fc; }
+    .t-esc { background: var(--red-soft); color: #fca5a5; }
+    .preset-name { font-size: 12.5px; font-weight: 600; display: block; line-height: 1.35; }
+
+    label.field-label { font-size: 12px; font-weight: 600; color: var(--muted); display: block; margin-bottom: 6px; }
+    select, textarea, input[type="text"] {
+      width: 100%; background: #0f172a; border: 1px solid var(--border); color: var(--text);
+      border-radius: 8px; padding: 10px 12px; font-family: inherit; font-size: 13.5px;
+      line-height: 1.5; outline: none; transition: border-color 0.15s;
+    }
+    select:focus, textarea:focus, input[type="text"]:focus { border-color: var(--accent); }
+    textarea { resize: vertical; }
+
+    .btn-primary {
+      width: 100%; padding: 11px 16px; border-radius: 9px; border: none;
+      background: linear-gradient(135deg, #0284c7, #2563eb); color: #fff;
+      font-size: 14px; font-weight: 700; cursor: pointer; font-family: inherit;
+    }
+    .btn-primary:hover { opacity: 0.92; }
+
+    .btn-approve {
+      width: 100%; padding: 11px 16px; border-radius: 9px; border: none;
+      background: linear-gradient(135deg, #059669, #10b981); color: #fff;
+      font-size: 13.5px; font-weight: 700; cursor: pointer; font-family: inherit;
+    }
+    .btn-approve:disabled {
+      background: #1f2937; color: #64748b; cursor: not-allowed; border: 1px dashed #334155;
+    }
+    .btn-ghost {
+      background: transparent; border: 1px solid var(--border); color: var(--muted);
+      padding: 5px 10px; border-radius: 6px; font-size: 12px; cursor: pointer; font-family: inherit;
+    }
+    .btn-ghost:hover { color: var(--text); border-color: var(--muted); }
+
+    /* 4-Stage Decision Pipeline */
+    .pipeline {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 6px;
+    }
+    @media (max-width: 640px) { .pipeline { grid-template-columns: repeat(2, 1fr); } }
+    .stage {
+      background: #0f172a; border: 1px solid var(--border); border-radius: 9px;
+      padding: 8px 8px; text-align: center; transition: 0.2s;
+    }
+    .stage-num { font-size: 10.5px; color: var(--muted); font-weight: 700; }
+    .stage-name { font-size: 12px; font-weight: 700; margin: 2px 0 4px; }
+    .stage-state {
+      font-size: 10.5px; font-weight: 700; padding: 2px 6px; border-radius: 999px;
+      display: inline-block; background: rgba(148, 163, 184, 0.12); color: var(--muted);
+    }
+    .stage.matched {
+      border-color: var(--green); background: var(--green-soft);
+      box-shadow: 0 0 0 1px rgba(16, 185, 129, 0.35);
+    }
+    .stage.matched .stage-state { background: var(--green); color: #052e16; }
+    .stage.miss { opacity: 0.62; border-style: dashed; }
+    .stage.miss .stage-state { background: rgba(148, 163, 184, 0.15); color: #cbd5e1; }
+    .stage.escalated {
+      border-color: var(--red); background: var(--red-soft);
+      box-shadow: 0 0 0 1px rgba(239, 68, 68, 0.4);
+    }
+    .stage.escalated .stage-state { background: var(--red); color: #fff; }
+
+    .decision-banner {
+      border-radius: 8px; padding: 10px 12px; font-size: 12.5px;
+      border: 1px solid var(--border); background: var(--surface-2);
+    }
+    .decision-banner.ok { border-color: rgba(16, 185, 129, 0.45); background: var(--green-soft); color: #d1fae5; }
+    .decision-banner.warn { border-color: rgba(245, 158, 11, 0.45); background: var(--amber-soft); color: #fef3c7; }
+    .decision-banner.info { border-color: rgba(56, 189, 248, 0.45); background: var(--accent-soft); color: #e0f2fe; }
+    .decision-banner.danger { border-color: rgba(239, 68, 68, 0.5); background: var(--red-soft); color: #fee2e2; }
+
+    /* Citations */
+    .citation-list { display: flex; flex-direction: column; gap: 10px; }
+    .citation {
+      background: var(--surface-2); border: 1px solid var(--border);
+      border-left: 3px solid var(--accent); border-radius: 8px; padding: 12px;
+    }
+    .citation.case { border-left-color: var(--green); }
+    .citation.sop { border-left-color: var(--amber); }
+    .citation.rule { border-left-color: var(--accent); }
+    .citation.esc { border-left-color: var(--red); }
+
+    .citation-top {
+      display: flex; justify-content: space-between; align-items: center; gap: 8px;
+      margin-bottom: 5px; flex-wrap: wrap;
+    }
+    .citation-id {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; font-weight: 700;
+      padding: 2px 6px; border-radius: 4px; background: rgba(255, 255, 255, 0.07); color: #e2e8f0;
+    }
+    .score-badge {
+      font-size: 11px; font-weight: 700; color: #6ee7b7; background: var(--green-soft);
+      padding: 2px 7px; border-radius: 999px;
+    }
+    .citation-title { font-size: 13.5px; font-weight: 700; margin-bottom: 4px; }
+    .citation-body { font-size: 12.5px; color: #cbd5e1; margin: 0; white-space: pre-line; }
+    .citation-meta { margin-top: 6px; font-size: 11.5px; color: var(--muted); }
+
+    /* Checklist */
+    .checklist {
+      display: flex; flex-direction: column; gap: 8px; background: #0f172a;
+      border: 1px solid var(--border); border-radius: 9px; padding: 12px;
+    }
+    .checklist-title { font-size: 12.5px; font-weight: 700; color: #fcd34d; }
+    .check-item {
+      display: flex; align-items: flex-start; gap: 8px; font-size: 12.5px;
+      cursor: pointer; user-select: none;
+    }
+    .check-item input { margin-top: 3px; accent-color: var(--green); width: 15px; height: 15px; cursor: pointer; }
+    .writeback-box {
+      background: rgba(167, 139, 250, 0.1); border: 1px solid rgba(167, 139, 250, 0.35);
+      border-radius: 8px; padding: 9px 11px; font-size: 12.5px; color: #ddd6fe;
+      display: flex; align-items: center; gap: 8px; cursor: pointer; user-select: none;
+    }
+    .writeback-box input { accent-color: var(--purple); width: 15px; height: 15px; cursor: pointer; }
+
+    /* Audit Log */
+    .audit-section { margin-top: 20px; }
+    .audit-list { display: flex; flex-direction: column; gap: 10px; }
+    .audit-item {
+      background: var(--surface-2); border: 1px solid var(--border);
+      border-left: 3px solid var(--green); border-radius: 8px; padding: 12px 14px; font-size: 12.5px;
+    }
+    .audit-meta {
+      display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px;
+      color: var(--muted); font-size: 12px; margin-bottom: 6px;
+    }
+    .audit-text {
+      white-space: pre-wrap; margin: 0; color: #e2e8f0; background: #0f172a;
+      padding: 10px; border-radius: 6px; border: 1px solid var(--border);
+    }
+
+    .empty-state {
+      text-align: center; padding: 24px 14px; color: var(--muted); font-size: 13px;
+      border: 1px dashed var(--border); border-radius: 8px;
+    }
+
+    /* Modal with 3 Tabs */
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(2, 6, 23, 0.8);
+      display: none; align-items: center; justify-content: center; padding: 20px; z-index: 50;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 14px;
+      max-width: 820px; width: 100%; max-height: 84vh; display: flex; flex-direction: column; overflow: hidden;
+    }
+    .modal-head {
+      padding: 14px 18px; border-bottom: 1px solid var(--border);
+      display: flex; justify-content: space-between; align-items: center;
+    }
+    .kb-tabs {
+      display: flex; gap: 8px; padding: 12px 18px 0; border-bottom: 1px solid var(--border);
+      background: #0f172a;
+    }
+    .kb-tab {
+      background: transparent; border: none; border-bottom: 2px solid transparent;
+      color: var(--muted); padding: 8px 14px 10px; font-size: 13px; font-weight: 700;
+      cursor: pointer; font-family: inherit; transition: 0.15s;
+    }
+    .kb-tab.active { color: var(--accent); border-bottom-color: var(--accent); }
+    .modal-body { padding: 16px 18px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
+
+    .toast {
+      position: fixed; bottom: 20px; right: 20px; background: #065f46; color: #ecfdf5;
+      border: 1px solid #10b981; padding: 11px 16px; border-radius: 8px; font-size: 13px;
+      font-weight: 600; opacity: 0; transform: translateY(8px); transition: 0.2s;
+      pointer-events: none; z-index: 60; max-width: 440px;
+    }
+    .toast.show { opacity: 1; transform: translateY(0); }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <div class="brand-icon">OP</div>
+      <div>
+        <h1>賽事作業分層決策工作台（歷史案例 → SOP → 投注規範 → 升級）</h1>
+        <div class="sub">封閉三類知識庫分層檢索 ＋ Human-in-the-Loop 覆核 ＋ 結案知識沉澱閉環 Demo</div>
+      </div>
+    </div>
+    <div class="header-badges">
+      <span class="pill safe">● 封閉離線合規環境</span>
+      <button class="pill btn-kb" id="openKbBtn">📚 檢視 3 類知識庫</button>
+    </div>
+  </header>
+
+  <main>
+    <div class="grid">
+      <!-- Column 1: Input -->
+      <section class="card">
+        <div class="card-header">
+          <div class="card-title"><span class="step-badge">STEP 1</span> 案件輸入（4 條決策分支示範）</div>
+        </div>
+
+        <div>
+          <label class="field-label">一鍵切換 4 種決策路徑（對應不同命中層級）</label>
+          <div class="preset-grid" id="presetGrid"></div>
+        </div>
+
+        <div>
+          <label class="field-label" for="caseType">案件類別</label>
+          <select id="caseType">
+            <option value="cs">客服後送（二線查證 → 書面回覆一線）</option>
+            <option value="incident">異常通報與追蹤（先鎖盤止血 → 分級通報）</option>
+            <option value="announcement">賽事公告（官方查證 → 5W 對外公告）</option>
+          </select>
+        </div>
+
+        <div>
+          <label class="field-label" for="queryInput">案件描述 / 客訴內容</label>
+          <textarea id="queryInput" rows="6" placeholder="輸入客服後送、異常現象或賽事異動..."></textarea>
+        </div>
+
+        <button class="btn-primary" id="runBtn">🔍 執行分層決策檢索</button>
+      </section>
+
+      <!-- Column 2: 4-Stage Pipeline + Citations -->
+      <section class="card">
+        <div class="card-header">
+          <div class="card-title"><span class="step-badge">STEP 2</span> 分層決策流程與檢索依據</div>
+          <span style="font-size:12px;color:var(--muted)" id="tierBadge">等待執行</span>
+        </div>
+
+        <div class="pipeline" id="pipelineBar">
+          <div class="stage" id="st-case">
+            <div class="stage-num">第 1 關</div>
+            <div class="stage-name">📁 歷史案例</div>
+            <span class="stage-state">待命</span>
+          </div>
+          <div class="stage" id="st-sop">
+            <div class="stage-num">第 2 關</div>
+            <div class="stage-name">⚙️ 作業 SOP</div>
+            <span class="stage-state">待命</span>
+          </div>
+          <div class="stage" id="st-rule">
+            <div class="stage-num">第 3 關</div>
+            <div class="stage-name">⚖️ 投注規範</div>
+            <span class="stage-state">待命</span>
+          </div>
+          <div class="stage" id="st-esc">
+            <div class="stage-num">第 4 關</div>
+            <div class="stage-name">🚨 主管/法務</div>
+            <span class="stage-state">待命</span>
+          </div>
+        </div>
+
+        <div id="decisionBanner"></div>
+
+        <div class="citation-list" id="citationList">
+          <div class="empty-state">點選左側情境即可看到系統如何依序查詢：歷史案例 → SOP → 投注規範 → 升級主管／法務。</div>
+        </div>
+      </section>
+
+      <!-- Column 3: Draft + Human Review + Knowledge Loop -->
+      <section class="card">
+        <div class="card-header">
+          <div class="card-title"><span class="step-badge">STEP 3</span> 草稿編修、人工覆核與知識沉澱</div>
+          <button class="btn-ghost" id="copyDraftBtn">複製草稿</button>
+        </div>
+
+        <div>
+          <label class="field-label" for="draftBox">系統輔助草稿（賽事人員可直接修改）</label>
+          <textarea id="draftBox" rows="10" placeholder="執行檢索後將產生附引用依據的回覆／通報草稿..."></textarea>
+        </div>
+
+        <div class="checklist">
+          <div class="checklist-title">🛡️ Human-in-the-Loop 強制人工覆核</div>
+          <label class="check-item">
+            <input type="checkbox" class="review-check" />
+            <span>已二次核對官方聯盟或授權數據源（ATP / UEFA / Betradar）原始紀錄</span>
+          </label>
+          <label class="check-item">
+            <input type="checkbox" class="review-check" />
+            <span>已確認引用之歷史案例／SOP／投注規範最新有效且無誤</span>
+          </label>
+          <label class="check-item">
+            <input type="checkbox" class="review-check" />
+            <span>已確認通報窗口與對外語氣中性無歧義（不越權裁定）</span>
+          </label>
+        </div>
+
+        <label class="writeback-box" id="writebackWrap">
+          <input type="checkbox" id="writebackCheck" checked />
+          <span><strong>知識閉環：</strong>核准結案後自動沉澱寫回「📁 歷史案例庫」（下次同情境將於第 1 關直接命中）</span>
+        </label>
+
+        <div style="display:flex;gap:8px;align-items:center;">
+          <input type="text" id="reviewerInput" value="值班賽事人員（陳啓元）" style="max-width:205px;font-size:12.5px;padding:9px 10px;" />
+          <button class="btn-approve" id="approveBtn" disabled>✅ 人工核准結案並留軌</button>
+        </div>
+      </section>
+    </div>
+
+    <!-- Audit Log -->
+    <section class="card audit-section">
+      <div class="card-header">
+        <div class="card-title">📋 審核留軌與交接日誌（Audit Log）</div>
+        <span style="font-size:12px;color:var(--muted)" id="auditCount">共 0 筆核准紀錄</span>
+      </div>
+      <div class="audit-list" id="auditList">
+        <div class="empty-state">完成 STEP 3 覆核勾選並按「人工核准結案」後，將寫入時間戳記與引用出處；若勾選「知識閉環」，同時會新增至歷史案例庫！</div>
+      </div>
+    </section>
+  </main>
+
+  <!-- 3-Tab Knowledge Base Modal -->
+  <div class="modal-backdrop" id="kbModal">
+    <div class="modal">
+      <div class="modal-head">
+        <strong>📚 封閉內部知識庫（明確區分三大文件類型）</strong>
+        <button class="btn-ghost" id="closeKbBtn">關閉 ✕</button>
+      </div>
+      <div class="kb-tabs" id="kbTabs">
+        <button class="kb-tab active" data-tab="cases">📁 歷史案例庫 (<span id="cnt-cases">0</span>)</button>
+        <button class="kb-tab" data-tab="sops">⚙️ 作業 SOP (<span id="cnt-sops">0</span>)</button>
+        <button class="kb-tab" data-tab="rules">⚖️ 台灣運彩投注規範 (<span id="cnt-rules">0</span>)</button>
+      </div>
+      <div class="modal-body" id="kbModalBody"></div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    // 1. Explicitly Separated 3-Tier Knowledge Base
+    const KB = {
+      cases: [
+        {
+          id: "CASE-2025-0412",
+          title: "歐冠足球正規 90 分鐘平手、延長賽進球之不讓分客訴結案前例",
+          source: "歷史案例庫（2025/04/12 已核准結案｜引據 RULE-SOCCER-03）",
+          keywords: ["足球", "歐冠", "延長賽", "90分鐘", "90 分鐘", "皇馬", "主勝", "和局", "平手", "重新派彩"],
+          content: "【前例結論】確認注單為一般「不讓分」且官方 90 分鐘含傷停補時為平手後，依 RULE-SOCCER-03 判和局、原派彩無誤。\n【標準結案動作】直接檢附 UEFA 官方 90 分鐘比分截圖與條文依據書面回覆一線客服，無須升級或重新派彩。",
+          draftTemplate: `【客服後送二線查證回覆｜套用歷史案例 CASE-2025-0412】
+
+一、官方賽況與注單核對
+經核對注單明細，會員投注之玩法為一般「不讓分（主勝）」（非「晉級隊伍」玩法）；並經查證 UEFA 官方紀錄，本場正規 90 分鐘含傷停補時最終比分為 1:1 和局。
+
+二、依《台灣運彩投注規範》RULE-SOCCER-03 判定結果
+足球一般常規玩法皆以「正規 90 分鐘法定時間（含傷停補時）」為派彩依據，不含延長賽與 PK 大戰。原派彩結果無誤，無須重新派彩。
+
+三、建議一線客服回覆口徑
+請檢附官方 90 分鐘比分紀錄，以中性溫和語氣向會員說明一般不讓分與晉級玩法之差異。`
+        },
+        {
+          id: "CASE-2025-0819",
+          title: "MLB 大雨宣佈延賽且未當日補賽之官網賽事公告前例",
+          source: "歷史案例庫（2025/08/19 已核准結案｜引據 RULE-MLB-04 + SOP-ANNOUNCE-02）",
+          keywords: ["棒球", "MLB", "大雨", "下雨", "延賽", "延期", "補賽", "公告", "洋基", "紅襪"],
+          content: "【前例結論】經 MLB 官網與授權數據源二次確認延賽且未於當地當日完賽，依 RULE-MLB-04 判無效投注（單場退本金、串關賠率 1.00），依 SOP-ANNOUNCE-02 雙重覆核後發布官網 5W 公告並同步一線客服。",
+          draftTemplate: `【台灣運彩賽事異動公告｜套用歷史案例 CASE-2025-0819】
+
+經主辦單位 MLB 官方正式宣佈，該場賽事因天候（大雨）因素延期且未於規定期限內完賽。依《台灣運彩投注規範》，尚未產生結果之投注判定為「無效投注」：單場無息退還本金；串關該場賠率計為 1.00，其餘場次照算。`
+        }
+      ],
+      sops: [
+        {
+          id: "SOP-LIVE-01",
+          title: "場中投注（Live）數據源延遲／斷線緊急止血與分級通報 SOP",
+          source: "《賽務作業手冊》第 4 章・場中異常處置程序",
+          keywords: ["NBA", "場中", "斷線", "停滯", "停頓", "卡住", "延遲", "Betradar", "Live Match Tracker", "鎖盤", "賠率", "比分"],
+          content: "1. [立即止血] 依權限立即鎖盤暫停該場場中投注（或即刻聯繫值班主管／風控授權鎖盤），嚴禁乾等恢復，防堵過期盤口（Stale Line）時間差套利與單邊異常灌注。\n2. [留證排查] 截圖保存停滯時間點與畫面，確認為單一場次或全面性數據源斷線。\n3. [分級通報] 通報內部 IT 與外部數據商（Betradar）開單追蹤；整理異常時段內進單呈報風控評估（不越權調水或作廢注單）。\n4. [驗證復原] 確認數據 100% 同步後依規重開盤，並完整記錄於交接日誌。",
+          draftTemplate: `【高優先級異常通報單｜依 SOP-LIVE-01 執行】
+
+■ 異常現象：NBA 場中投注（賽事編號 3012）Betradar 即時比分與 Live Match Tracker 停滯 2 分鐘，前台仍開著過期盤口。
+■ 風險評估：NBA 高頻得分下，2 分鐘過期盤口具高度時間差套利（打水）與單邊異常灌注風險。
+
+■ 已執行 SOP 步驟
+1. [立即止血] 已依 SOP-LIVE-01 緊急鎖盤／聯繫值班主管授權暫停該場場中盤口。
+2. [留證確認] 已截圖保存異常時間點、停滯比分與前台畫面，同步確認為單場或全面斷線。
+3. [分級通報] 已通報內部 IT 維運與外部數據商（Betradar）開單追蹤修復。
+4. [風控呈報] 整理異常 2 分鐘內進單清單呈報風控評估，絕不越權自行作廢注單。
+5. [復原交接] 待確認數據完全同步後依規重開盤，並完整寫入交接日誌。`
+        },
+        {
+          id: "SOP-ANNOUNCE-02",
+          title: "賽事異動公告發布 5W 檢核與雙重覆核 SOP",
+          source: "《賽務作業手冊》第 6 章・對外資訊發布規範",
+          keywords: ["賽事公告", "發布公告", "延賽公告", "取消", "5W", "覆核"],
+          content: "1. 二次確認官方聯盟或授權數據源，不採信社群傳言。\n2. 完整撰寫 5W：賽事編號、客主隊、原訂時間、異動狀態、投注影響（無效投注處理原則）。\n3. 發布前由同事／主管 Double Check，發布後檢查前台顯示並同步一線客服。",
+          draftTemplate: `【賽事公告作業草稿｜依 SOP-ANNOUNCE-02】\n請補齊 5W 資訊（賽事編號、客主隊、原訂時間、官方異動狀態、投注處理原則）並完成雙重覆核後發布。`
+        }
+      ],
+      rules: [
+        {
+          id: "RULE-TENNIS-01",
+          title: "網球中途退賽／棄權判定規範",
+          source: "《台灣運彩投注規範》網球項目・無效投注基準",
+          keywords: ["網球", "ATP", "WTA", "退賽", "棄權", "中途", "第一盤", "第二盤", "因傷", "全場", "不讓分"],
+          content: "網球賽事須完成法定盤數（3盤2勝或5盤3勝）方為有效。選手中途因傷退賽時：(1) 尚未分出結果之全場玩法一律判為「無效投注（Void）」；(2) 退賽前已打完並分出勝負之區段玩法（如已完成之第一盤）依然有效，正常派彩。"
+        },
+        {
+          id: "RULE-PARLAY-02",
+          title: "串關（如 3 串 1）遇單場無效投注之派彩計算",
+          source: "《台灣運彩投注規範》過關／串關結算規則",
+          keywords: ["串關", "三串一", "3串1", "3 串 1", "無效", "退本金", "作廢", "賠率", "1.00"],
+          content: "串關投注中若其中一場次判為「無效投注（Void）」，並非整張作廢退本金，而是該無效場次賠率計為 1.00，其餘已過關場次仍照原賠率連乘計算派彩（3 串 1 實質降為 2 串 1 照算）。"
+        },
+        {
+          id: "RULE-SOCCER-03",
+          title: "足球法定比賽時間（90 分鐘含傷停補時）",
+          source: "《台灣運彩投注規範》足球項目",
+          keywords: ["足球", "歐冠", "延長賽", "加時", "PK", "90分鐘", "傷停補時"],
+          content: "足球一般常規玩法皆以「正規 90 分鐘法定時間（含傷停補時）」結束時之比分為最終派彩依據，不含延長賽與 PK 大戰。"
+        },
+        {
+          id: "RULE-MLB-04",
+          title: "棒球因雨中斷、保留賽與延期判定",
+          source: "《台灣運彩投注規範》棒球項目",
+          keywords: ["棒球", "MLB", "因雨", "中斷", "保留賽", "延賽", "扣倒"],
+          content: "因雨中斷未達法定局數且延期未於規定期限完賽：未分結果玩法判無效投注，中斷前已成立結果仍有效；國際賽官方裁定扣倒視為正式完賽。"
+        },
+        {
+          id: "RULE-NBA-05",
+          title: "籃球法定比賽時間（全場含延長賽）",
+          source: "《台灣運彩投注規範》籃球項目",
+          keywords: ["籃球", "NBA", "延長賽", "OT", "單節", "半場"],
+          content: "籃球全場玩法（不讓分、讓分、大小分）皆含所有延長賽（OT）得分；單節與半場區段玩法不含延長賽。"
+        }
+      ]
+    };
+
+    // 2. Four Presets Mapping Cleanly to All 4 Tiers
+    const PRESETS = [
+      {
+        id: "p-tier1",
+        tag: "第 1 關命中｜歷史案例",
+        tagClass: "t-case",
+        caseType: "cs",
+        name: "歐冠足球延長賽客訴",
+        query: "會員抗議昨晚歐冠足球（賽事編號 1088）買「不讓分主勝」，90 分鐘踢成 1:1 平手，延長賽主隊進球贏球卻判沒中獎，要求重新派彩。"
+      },
+      {
+        id: "p-tier2",
+        tag: "第 2 關命中｜作業 SOP",
+        tagClass: "t-sop",
+        caseType: "incident",
+        name: "NBA 場中 Betradar 斷線 2 分鐘",
+        query: "早上 09:15 NBA 熱門賽事（賽事編號 3012）場中投注進行中，Betradar 比分與 Live Match Tracker 已停滯 2 分鐘未更新，前台盤口仍開著。"
+      },
+      {
+        id: "p-tier3",
+        tag: "第 3 關命中｜投注規範",
+        tagClass: "t-rule",
+        caseType: "cs",
+        name: "網球中途退賽＋3 串 1 複合單",
+        query: "ATP 網球賽（賽事編號 2041），A 選手贏了第一盤（6:4），第二盤因傷中途退賽。客服後送兩張爭議單：甲買「全場不讓分 A 勝（3 串 1，另兩關已過）」問是否退本金；乙買「第一盤 A 勝」問是否派彩。"
+      },
+      {
+        id: "p-tier4",
+        tag: "第 4 關升級｜主管／法務",
+        tagClass: "t-esc",
+        caseType: "incident",
+        name: "官方與數據源比分矛盾（無前例）",
+        query: "冷門歐洲次級聯賽（賽事編號 4099）剛結束，主辦方臨時撤銷終場前爭議進球並啟動紀律申訴審查，目前官網公告與數據商顯示比分完全矛盾，且尚未有正式最終裁定，是否先派彩？"
+      }
+    ];
+
+    // DOM Elements
+    const presetGrid = document.getElementById("presetGrid");
+    const caseTypeEl = document.getElementById("caseType");
+    const queryInput = document.getElementById("queryInput");
+    const tierBadge = document.getElementById("tierBadge");
+    const decisionBanner = document.getElementById("decisionBanner");
+    const citationList = document.getElementById("citationList");
+    const draftBox = document.getElementById("draftBox");
+    const approveBtn = document.getElementById("approveBtn");
+    const checks = Array.from(document.querySelectorAll(".review-check"));
+    const writebackCheck = document.getElementById("writebackCheck");
+    const writebackWrap = document.getElementById("writebackWrap");
+    const reviewerInput = document.getElementById("reviewerInput");
+    const auditList = document.getElementById("auditList");
+    const auditCount = document.getElementById("auditCount");
+    const openKbBtn = document.getElementById("openKbBtn");
+
+    let lastDecision = null;
+    let auditEntries = [];
+    let currentKbTab = "cases";
+
+    // Render Presets
+    PRESETS.forEach(p => {
+      const btn = document.createElement("button");
+      btn.className = "preset-btn";
+      btn.innerHTML = `<span class="preset-tag ${p.tagClass}">${p.tag}</span><span class="preset-name">${p.name}</span>`;
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".preset-btn").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        caseTypeEl.value = p.caseType;
+        queryInput.value = p.query;
+        runTieredDecision();
+      });
+      presetGrid.appendChild(btn);
+    });
+
+    // Update KB Counts
+    function updateKbCounts() {
+      document.getElementById("cnt-cases").textContent = KB.cases.length;
+      document.getElementById("cnt-sops").textContent = KB.sops.length;
+      document.getElementById("cnt-rules").textContent = KB.rules.length;
+      openKbBtn.textContent = `📚 檢視 3 類知識庫 (${KB.cases.length} / ${KB.sops.length} / ${KB.rules.length})`;
+    }
+
+    function renderKbModal(tab) {
+      currentKbTab = tab;
+      document.querySelectorAll(".kb-tab").forEach(t => t.classList.toggle("active", t.dataset.tab === tab));
+      const body = document.getElementById("kbModalBody");
+      const list = KB[tab];
+      const cls = tab === "cases" ? "case" : tab === "sops" ? "sop" : "rule";
+      body.innerHTML = list.map(item => `
+        <div class="citation ${cls}">
+          <div class="citation-top">
+            <span class="citation-id">${item.id}</span>
+            <span style="font-size:11.5px;color:var(--muted)">${item.source}</span>
+          </div>
+          <div class="citation-title">${item.title}</div>
+          <p class="citation-body">${item.content}</p>
+        </div>
+      `).join("");
+    }
+
+    document.querySelectorAll(".kb-tab").forEach(btn => {
+      btn.addEventListener("click", () => renderKbModal(btn.dataset.tab));
+    });
+    openKbBtn.addEventListener("click", () => {
+      renderKbModal(currentKbTab);
+      document.getElementById("kbModal").classList.add("open");
+    });
+    document.getElementById("closeKbBtn").addEventListener("click", () => {
+      document.getElementById("kbModal").classList.remove("open");
+    });
+    document.getElementById("kbModal").addEventListener("click", e => {
+      if (e.target.id === "kbModal") e.target.classList.remove("open");
+    });
+
+    // Scoring helper for a given bucket
+    function searchBucket(bucket, query, minScore) {
+      const q = query.toLowerCase();
+      return bucket
+        .map(doc => {
+          let score = 0;
+          const matched = [];
+          doc.keywords.forEach(kw => {
+            if (q.includes(kw.toLowerCase())) {
+              score += kw.length >= 3 ? 3 : 2;
+              matched.push(kw);
+            }
+          });
+          return { doc, score, matched };
+        })
+        .filter(r => r.score >= minScore)
+        .sort((a, b) => b.score - a.score);
+    }
+
+    function setStage(id, stateClass, label) {
+      const el = document.getElementById(id);
+      el.className = "stage" + (stateClass ? " " + stateClass : "");
+      el.querySelector(".stage-state").textContent = label;
+    }
+
+    // Core 4-Tier Decision Logic: Cases -> SOP -> Rules -> Escalate
+    function runTieredDecision() {
+      const q = queryInput.value.trim();
+      if (!q) { showToast("請先輸入案件內容"); return; }
+
+      // Detect hard edge-case conflict keywords (Forces escalation if no prior saved case!)
+      const isConflictEdge = (q.includes("矛盾") || q.includes("撤銷") || q.includes("紀律申訴") || q.includes("尚未有正式最終裁定"));
+
+      // Step 1: Search Historical Cases (Threshold >= 5)
+      const caseHits = searchBucket(KB.cases, q, 5);
+      if (caseHits.length > 0) {
+        setStage("st-case", "matched", "✅ 命中結案");
+        setStage("st-sop", "", "略過");
+        setStage("st-rule", "", "略過");
+        setStage("st-esc", "", "無須升級");
+        tierBadge.textContent = "第 1 關命中｜歷史案例庫";
+        decisionBanner.innerHTML = `<div class="decision-banner ok"><strong>✅ 第 1 關【歷史案例庫】命中前例（${caseHits[0].doc.id}）</strong>：確認最新規範未異動後，可直接套用前例結案，無須往下查 SOP 或升級！</div>`;
+        renderCitations(caseHits.slice(0, 2), "case", "歷史案例");
+        draftBox.value = caseHits[0].doc.draftTemplate || caseHits[0].doc.content;
+        writebackCheck.checked = false; // Already in historical cases
+        writebackWrap.style.opacity = "0.6";
+        lastDecision = { tier: "第 1 關：歷史案例庫", ids: caseHits.slice(0, 2).map(x => x.doc.id), query: q };
+        resetChecks();
+        return;
+      }
+
+      // Step 2: Search SOP (Threshold >= 5, skip if edge conflict)
+      const sopHits = isConflictEdge ? [] : searchBucket(KB.sops, q, 5);
+      if (sopHits.length > 0) {
+        setStage("st-case", "miss", "無相同前例");
+        setStage("st-sop", "matched", "✅ 命中 SOP");
+        setStage("st-rule", "", "略過");
+        setStage("st-esc", "", "無須升級");
+        tierBadge.textContent = "第 2 關命中｜作業 SOP";
+        decisionBanner.innerHTML = `<div class="decision-banner warn"><strong>⚙️ 第 1 關無前例 → 第 2 關【作業 SOP】命中（${sopHits[0].doc.id}）</strong>：依標準作業程序立即執行止血、留證與分級通報！</div>`;
+        renderCitations(sopHits.slice(0, 2), "sop", "作業 SOP");
+        draftBox.value = sopHits[0].doc.draftTemplate;
+        writebackCheck.checked = true;
+        writebackWrap.style.opacity = "1";
+        lastDecision = { tier: "第 2 關：作業 SOP", ids: sopHits.slice(0, 2).map(x => x.doc.id), query: q };
+        resetChecks();
+        return;
+      }
+
+      // Step 3: Search Betting Rules (Threshold >= 4, skip if edge conflict)
+      const ruleHits = isConflictEdge ? [] : searchBucket(KB.rules, q, 4);
+      if (ruleHits.length > 0) {
+        setStage("st-case", "miss", "無相同前例");
+        setStage("st-sop", "miss", "無單一 SOP");
+        setStage("st-rule", "matched", "✅ 命中規範");
+        setStage("st-esc", "", "無須升級");
+        tierBadge.textContent = "第 3 關命中｜投注規範";
+        const topRules = ruleHits.slice(0, 2);
+        const ids = topRules.map(r => r.doc.id).join(" + ");
+        decisionBanner.innerHTML = `<div class="decision-banner info"><strong>⚖️ 前兩關無現成前例 → 第 3 關【台灣運彩投注規範】命中（${ids}）</strong>：組合引用明文條文客觀判定，核准後建議沉澱寫回歷史案例庫！</div>`;
+        renderCitations(topRules, "rule", "投注規範");
+        if (q.includes("網球") && (q.includes("3 串 1") || q.includes("3串1"))) {
+          draftBox.value = `【客服後送二線查證回覆｜依 ${ids} 組合判定】
+
+一、官方賽況查證
+經核對 ATP 官方紀錄與授權數據源（Betradar），A 選手完成第一盤（6:4 勝）後，於第二盤中途因傷退賽，未完成法定盤數。
+
+二、依《台灣運彩投注規範》判定結果
+1. 會員甲（全場不讓分 A 勝｜3 串 1）：依 RULE-TENNIS-01 該場判為無效投注；惟依 RULE-PARLAY-02，串關並非整張退本金，而是該無效場次賠率計為 1.00，其餘已過關之兩場照算派彩。
+2. 會員乙（第一盤 A 勝）：依 RULE-TENNIS-01，退賽前已完成並分出勝負之第一盤區段依然有效，正常中獎派彩。
+
+三、建議一線客服口徑
+附上官方退賽紀錄與上述條文依據，以中性清楚方式向會員說明，並將本複合案例寫回歷史案例庫供未來快速結案。`;
+        } else {
+          draftBox.value = `【二線查證回覆草稿｜依 ${ids}】\n\n` + topRules.map((r, i) => `${i + 1}. 依【${r.doc.id}｜${r.doc.title}】：${r.doc.content}`).join("\n\n") + `\n\n※ 經核對官方賽況紀錄後，依上述規範條文回覆一線客服。`;
+        }
+        writebackCheck.checked = true;
+        writebackWrap.style.opacity = "1";
+        lastDecision = { tier: "第 3 關：台灣運彩投注規範", ids: topRules.map(x => x.doc.id), query: q };
+        resetChecks();
+        return;
+      }
+
+      // Step 4: Escalate to Manager / Risk / Legal
+      setStage("st-case", "miss", "無相同前例");
+      setStage("st-sop", "miss", "無標準 SOP");
+      setStage("st-rule", "miss", "無明文裁定");
+      setStage("st-esc", "escalated", "🔴 升級裁決");
+      tierBadge.textContent = "第 4 關｜升級主管／風控／法務";
+      decisionBanner.innerHTML = `<div class="decision-banner danger"><strong>🚨 觸發第 4 關【升級呈報值班主管／風控／法務】</strong>：前三層知識庫皆無法單獨結案（屬極端邊界爭議），嚴禁自行判定派彩，立即暫緩派彩並呈報裁決！</div>`;
+      citationList.innerHTML = `
+        <div class="citation esc">
+          <div class="citation-top">
+            <span class="citation-id">ESCALATE-LEVEL-4 · 升級機制</span>
+            <span class="score-badge" style="background:var(--red-soft);color:#fca5a5;">強制升級</span>
+          </div>
+          <div class="citation-title">極端邊界爭議處理原則（不越權裁定）</div>
+          <p class="citation-body">當官方網站與授權數據源比分矛盾、主辦單位尚未發布最終正式裁定，或《投注規範》無明文對應前例時：\n1. 立即暫緩該場次派彩作業，避免誤派後產生大規模重新派彩與追討風險。\n2. 彙整雙邊證據截圖（官方聲明、Betradar 紀錄、受影響注單總額），呈報值班主管、風控與法務單位做成最終裁決。\n3. 裁決結案後，務必將本案寫回【歷史案例庫】建立新前例。</p>
+        </div>
+      `;
+      draftBox.value = `【第 4 關升級呈報單｜呈：值班主管／風控／法務單位】
+
+■ 呈報原因：本案經查【歷史案例庫】、【作業 SOP】及【台灣運彩投注規範】均無明確單一結案依據，屬官方比分矛盾與未決紀律審查之極端邊界爭議。
+■ 案件摘要：${q}
+■ 建議立即處置：
+1. 先行暫緩賽事編號 4099 派彩作業，避免誤派風險。
+2. 已留存主辦方臨時公告與 Betradar 數據源矛盾畫面截圖。
+3. 懇請主管與法務／風控指示最終認定基準，並同步擬定對外賽事公告與一線客服暫時回覆口徑。`;
+      writebackCheck.checked = true;
+      writebackWrap.style.opacity = "1";
+      lastDecision = { tier: "第 4 關：升級主管／風控／法務", ids: ["ESCALATE-LEVEL-4"], query: q };
+      resetChecks();
+    }
+
+    function renderCitations(hits, cls, label) {
+      const maxS = Math.max(...hits.map(h => h.score), 1);
+      citationList.innerHTML = hits.map(h => {
+        const pct = Math.min(99, Math.max(75, Math.round((h.score / maxS) * 96)));
+        return `
+          <div class="citation ${cls}">
+            <div class="citation-top">
+              <span class="citation-id">${h.doc.id} · ${label}</span>
+              <span class="score-badge">相關度 ${pct}%</span>
+            </div>
+            <div class="citation-title">${h.doc.title}</div>
+            <p class="citation-body">${h.doc.content}</p>
+            <div class="citation-meta">出處：${h.doc.source}${h.matched.length ? ` ｜ 命中詞：${h.matched.slice(0, 6).join("、")}` : ""}</div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    // Checklists & Approval + Closed-Loop Writeback
+    function resetChecks() {
+      checks.forEach(c => (c.checked = false));
+      updateApproveState();
+    }
+    function updateApproveState() {
+      approveBtn.disabled = !(checks.every(c => c.checked) && draftBox.value.trim().length > 0);
+    }
+    checks.forEach(c => c.addEventListener("change", updateApproveState));
+    draftBox.addEventListener("input", updateApproveState);
+
+    document.getElementById("runBtn").addEventListener("click", runTieredDecision);
+
+    document.getElementById("copyDraftBtn").addEventListener("click", () => {
+      if (!draftBox.value.trim()) return;
+      navigator.clipboard.writeText(draftBox.value);
+      showToast("已複製草稿到剪貼簿");
+    });
+
+    approveBtn.addEventListener("click", () => {
+      if (!lastDecision) return;
+      const now = new Date();
+      const ts = now.toLocaleString("zh-TW", { hour12: false });
+      const reviewer = reviewerInput.value.trim() || "值班賽事人員";
+      const approvedText = draftBox.value.trim();
+
+      let newCaseId = null;
+      if (writebackCheck.checked && !lastDecision.tier.startsWith("第 1 關")) {
+        newCaseId = `CASE-2026-${String(1000 + KB.cases.length + 1).slice(-4)}`;
+        // Extract clean keywords from the query so next time it hits Tier 1 immediately!
+        const candidateTokens = ["網球", "ATP", "退賽", "3 串 1", "3串1", "第一盤", "NBA", "場中", "Betradar", "斷線", "停滯", "冷門", "矛盾", "撤銷", "紀律申訴", "4099", "3012", "2041", "棒球", "MLB", "足球", "歐冠"];
+        const extracted = candidateTokens.filter(t => lastDecision.query.includes(t));
+        if (extracted.length < 3) {
+          extracted.push(lastDecision.query.slice(0, 8), lastDecision.query.slice(8, 16));
+        }
+        KB.cases.unshift({
+          id: newCaseId,
+          title: `【新沉澱前例】${lastDecision.query.slice(0, 28)}...`,
+          source: `歷史案例庫（${ts} 由 ${reviewer} 核准寫回｜原引據 ${lastDecision.ids.join(" + ")}）`,
+          keywords: extracted,
+          content: `【結案沉澱紀錄】原經「${lastDecision.tier}」處理並完成人工覆核，後續遇到相同情境可直接於第 1 關套用結案。\n${approvedText.slice(0, 180)}...`,
+          draftTemplate: approvedText
+        });
+        updateKbCounts();
+      }
+
+      auditEntries.unshift({
+        time: ts,
+        reviewer,
+        tier: lastDecision.tier,
+        ids: lastDecision.ids.join(" + "),
+        newCaseId,
+        text: approvedText
+      });
+      renderAuditLog();
+      resetChecks();
+
+      if (newCaseId) {
+        showToast(`✅ 已核准並寫回歷史案例庫（${newCaseId}）！再點一次同情境就會在第 1 關秒命中！`);
+      } else {
+        showToast("✅ 已完成人工覆核並寫入稽核日誌");
+      }
+    });
+
+    function renderAuditLog() {
+      auditCount.textContent = `共 ${auditEntries.length} 筆核准紀錄`;
+      auditList.innerHTML = auditEntries.map((e, i) => `
+        <div class="audit-item">
+          <div class="audit-meta">
+            <span><strong>#${auditEntries.length - i} [${e.tier}]</strong> ｜ 審核人：${e.reviewer} ｜ 引據：${e.ids}${e.newCaseId ? ` ｜ <strong style="color:#c4b5fd;">📥 已寫回 ${e.newCaseId}</strong>` : ""}</span>
+            <span>🕒 ${e.time}</span>
+          </div>
+          <pre class="audit-text">${e.text.replace(/</g, "&lt;")}</pre>
+        </div>
+      `).join("");
+    }
+
+    function showToast(msg) {
+      const t = document.getElementById("toast");
+      t.textContent = msg;
+      t.classList.add("show");
+      setTimeout(() => t.classList.remove("show"), 3200);
+    }
+
+    // Init
+    updateKbCounts();
+    document.querySelector(".preset-btn").click();
+  </script>
+</body>
+</html>
