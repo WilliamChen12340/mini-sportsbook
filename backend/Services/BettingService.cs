@@ -91,32 +91,34 @@ public class BettingService : IBettingService
         });
     }
 
-    private async Task InvalidateReadCacheAsync(int? userId = null, IEnumerable<int>? extraUserIds = null)
+    private async Task InvalidateCacheAsync(
+        bool invalidateMatches = false,
+        bool invalidateReports = false,
+        IEnumerable<int>? userIds = null,
+        IEnumerable<int>? betUserIds = null)
     {
-        var keys = new HashSet<string>
-        {
-            MatchesCacheKey,
-            ReportsCacheKey,
-            UserCacheKey(1),
-            BetsCacheKey(1)
-        };
+        var keys = new HashSet<string>();
 
-        if (userId.HasValue)
-        {
-            keys.Add(UserCacheKey(userId.Value));
-            keys.Add(BetsCacheKey(userId.Value));
-        }
+        if (invalidateMatches)
+            keys.Add(MatchesCacheKey);
 
-        if (extraUserIds is not null)
+        if (invalidateReports)
+            keys.Add(ReportsCacheKey);
+
+        if (userIds is not null)
         {
-            foreach (var id in extraUserIds)
-            {
+            foreach (var id in userIds)
                 keys.Add(UserCacheKey(id));
-                keys.Add(BetsCacheKey(id));
-            }
         }
 
-        await Task.WhenAll(keys.Select(k => _cache.RemoveSafeAsync(k)));
+        if (betUserIds is not null)
+        {
+            foreach (var id in betUserIds)
+                keys.Add(BetsCacheKey(id));
+        }
+
+        if (keys.Count > 0)
+            await Task.WhenAll(keys.Select(k => _cache.RemoveSafeAsync(k)));
     }
 
     public async Task<List<Match>> GetMatchesAsync()
@@ -167,7 +169,7 @@ public class BettingService : IBettingService
         user.Balance += amount;
         await _db.SaveChangesAsync();
         TouchDbActivity();
-        await InvalidateReadCacheAsync(userId);
+        await InvalidateCacheAsync(userIds: new[] { userId });
         return user;
     }
 
@@ -261,7 +263,10 @@ public class BettingService : IBettingService
 
             bet.Match = match;
             TouchDbActivity();
-            await InvalidateReadCacheAsync(request.UserId);
+            await InvalidateCacheAsync(
+                invalidateReports: true,
+                userIds: new[] { request.UserId },
+                betUserIds: new[] { request.UserId });
             return ToBetResponse(bet);
         });
     }
@@ -317,7 +322,7 @@ public class BettingService : IBettingService
 
         await _db.SaveChangesAsync();
         TouchDbActivity();
-        await InvalidateReadCacheAsync();
+        await InvalidateCacheAsync(invalidateMatches: true, invalidateReports: true);
         await _hub.Clients.All.SendAsync("MarketUpdated", match);
         return match;
     }
@@ -382,7 +387,12 @@ public class BettingService : IBettingService
             await _db.SaveChangesAsync();
             await tx.CommitAsync();
             TouchDbActivity();
-            await InvalidateReadCacheAsync(extraUserIds: pendingBets.Select(b => b.UserId).Distinct());
+            var affectedUserIds = pendingBets.Select(b => b.UserId).Distinct().ToList();
+            await InvalidateCacheAsync(
+                invalidateMatches: true,
+                invalidateReports: true,
+                userIds: affectedUserIds,
+                betUserIds: affectedUserIds);
 
             var summary = new
             {
@@ -469,7 +479,12 @@ public class BettingService : IBettingService
             await tx.CommitAsync();
             TouchDbActivity();
 
-            await InvalidateReadCacheAsync(extraUserIds: activePlayers.Select(p => p.Id));
+            var playerIds = activePlayers.Select(p => p.Id).ToList();
+            await InvalidateCacheAsync(
+                invalidateMatches: true,
+                invalidateReports: true,
+                userIds: playerIds,
+                betUserIds: playerIds);
 
             await _hub.Clients.All.SendAsync("DemoReset");
             return new { message = "Demo data reset successfully.", balance = 10000.00m, resetPlayers = activePlayers.Count };
