@@ -277,6 +277,12 @@
     .kb-tab.active { color: var(--accent); border-bottom-color: var(--accent); }
     .modal-body { padding: 16px 18px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
 
+    @keyframes pulseBorder {
+      0% { box-shadow: 0 0 0 0 rgba(56, 189, 248, 0.55); border-color: var(--accent); }
+      100% { box-shadow: 0 0 0 10px rgba(56, 189, 248, 0); border-color: var(--border); }
+    }
+    .pulse-update { animation: pulseBorder 0.55s ease-out; }
+
     .toast {
       position: fixed; bottom: 20px; right: 20px; background: #065f46; color: #ecfdf5;
       border: 1px solid #10b981; padding: 11px 16px; border-radius: 8px; font-size: 13px;
@@ -332,7 +338,7 @@
       </section>
 
       <!-- Column 2: 4-Stage Pipeline + Citations -->
-      <section class="card">
+      <section class="card" id="step2Card">
         <div class="card-header">
           <div class="card-title"><span class="step-badge">STEP 2</span> 分層決策流程與檢索依據</div>
           <span style="font-size:12px;color:var(--muted)" id="tierBadge">等待執行</span>
@@ -675,10 +681,33 @@
     }
 
     // Core 4-Tier Decision Logic: Cases -> SOP -> Rules -> Escalate
-    function runTieredDecision() {
+    function runTieredDecision(fromUserClick = false) {
       const q = queryInput.value.trim();
       if (!q) { showToast("請先輸入案件內容"); return; }
 
+      const runBtn = document.getElementById("runBtn");
+      const step2Card = document.getElementById("step2Card");
+      if (fromUserClick) {
+        runBtn.disabled = true;
+        runBtn.textContent = "⏳ 正在分層檢索知識庫...";
+        setTimeout(() => {
+          executeDecisionCore(q);
+          runBtn.disabled = false;
+          runBtn.textContent = "🔍 執行分層決策檢索";
+          step2Card.classList.remove("pulse-update");
+          void step2Card.offsetWidth;
+          step2Card.classList.add("pulse-update");
+          showToast(`🔍 檢索完成：${lastDecision.tier}`);
+          if (window.innerWidth <= 1120) {
+            step2Card.scrollIntoView({ behavior: "smooth", block: "start" });
+          }
+        }, 220);
+      } else {
+        executeDecisionCore(q);
+      }
+    }
+
+    function executeDecisionCore(q) {
       // Detect hard edge-case conflict keywords (Forces escalation if no prior saved case!)
       const isConflictEdge = (q.includes("矛盾") || q.includes("撤銷") || q.includes("紀律申訴") || q.includes("尚未有正式最終裁定"));
 
@@ -700,8 +729,8 @@
         return;
       }
 
-      // Step 2: Search SOP (Threshold >= 5, skip if edge conflict)
-      const sopHits = isConflictEdge ? [] : searchBucket(KB.sops, q, 5);
+      // Step 2: Search SOP (Threshold >= 4, skip if edge conflict)
+      const sopHits = isConflictEdge ? [] : searchBucket(KB.sops, q, 4);
       if (sopHits.length > 0) {
         setStage("st-case", "miss", "無相同前例");
         setStage("st-sop", "matched", "✅ 命中 SOP");
@@ -718,8 +747,8 @@
         return;
       }
 
-      // Step 3: Search Betting Rules (Threshold >= 4, skip if edge conflict)
-      const ruleHits = isConflictEdge ? [] : searchBucket(KB.rules, q, 4);
+      // Step 3: Search Betting Rules (Threshold >= 2, skip if edge conflict)
+      const ruleHits = isConflictEdge ? [] : searchBucket(KB.rules, q, 2);
       if (ruleHits.length > 0) {
         setStage("st-case", "miss", "無相同前例");
         setStage("st-sop", "miss", "無單一 SOP");
@@ -812,7 +841,10 @@
     checks.forEach(c => c.addEventListener("change", updateApproveState));
     draftBox.addEventListener("input", updateApproveState);
 
-    document.getElementById("runBtn").addEventListener("click", runTieredDecision);
+    document.getElementById("runBtn").addEventListener("click", () => runTieredDecision(true));
+    queryInput.addEventListener("input", () => {
+      document.querySelectorAll(".preset-btn").forEach(b => b.classList.remove("active"));
+    });
 
     document.getElementById("copyDraftBtn").addEventListener("click", () => {
       if (!draftBox.value.trim()) return;
