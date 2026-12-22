@@ -599,6 +599,33 @@
     let lastDecision = null;
     let auditEntries = [];
     let currentKbTab = "cases";
+    let currentStep = 0; // 0=ready for tier1, 1=ready for tier2, 2=ready for tier3, 3=ready for tier4, 4=resolved
+    const runBtn = document.getElementById("runBtn");
+    const step2Card = document.getElementById("step2Card");
+
+    function resetPipelineForNewQuery() {
+      currentStep = 0;
+      lastDecision = null;
+      setStage("st-case", "", "待命");
+      setStage("st-sop", "", "待命");
+      setStage("st-rule", "", "待命");
+      setStage("st-esc", "", "待命");
+      tierBadge.textContent = "準備從第 1 關開始";
+      decisionBanner.innerHTML = `<div class="decision-banner">請點擊下方按鈕，依序從<strong>第 1 關【歷史案例庫】</strong>開始逐關檢索，直到命中或升級！</div>`;
+      citationList.innerHTML = `<div class="empty-state">已載入案件，等待點擊「🔍 第 1 關：查詢【歷史案例庫】」開始分層檢索。</div>`;
+      draftBox.value = "";
+      runBtn.textContent = "🔍 第 1 關：查詢【歷史案例庫】";
+      runBtn.style.background = "";
+      writebackCheck.checked = true;
+      writebackWrap.style.opacity = "1";
+      resetChecks();
+    }
+
+    function pulseStep2() {
+      step2Card.classList.remove("pulse-update");
+      void step2Card.offsetWidth;
+      step2Card.classList.add("pulse-update");
+    }
 
     // Render Presets
     PRESETS.forEach(p => {
@@ -610,7 +637,7 @@
         btn.classList.add("active");
         caseTypeEl.value = p.caseType;
         queryInput.value = p.query;
-        runTieredDecision();
+        resetPipelineForNewQuery();
       });
       presetGrid.appendChild(btn);
     });
@@ -680,87 +707,97 @@
       el.querySelector(".stage-state").textContent = label;
     }
 
-    // Core 4-Tier Decision Logic: Cases -> SOP -> Rules -> Escalate
-    function runTieredDecision(fromUserClick = false) {
+    // Step-by-Step 4-Tier Decision Logic: Each click advances 1 tier until hit or escalate
+    function advanceOneTier() {
       const q = queryInput.value.trim();
       if (!q) { showToast("請先輸入案件內容"); return; }
 
-      const runBtn = document.getElementById("runBtn");
-      const step2Card = document.getElementById("step2Card");
-      if (fromUserClick) {
-        runBtn.disabled = true;
-        runBtn.textContent = "⏳ 正在分層檢索知識庫...";
-        setTimeout(() => {
-          executeDecisionCore(q);
-          runBtn.disabled = false;
-          runBtn.textContent = "🔍 執行分層決策檢索";
-          step2Card.classList.remove("pulse-update");
-          void step2Card.offsetWidth;
-          step2Card.classList.add("pulse-update");
-          showToast(`🔍 檢索完成：${lastDecision.tier}`);
-          if (window.innerWidth <= 1120) {
-            step2Card.scrollIntoView({ behavior: "smooth", block: "start" });
-          }
-        }, 220);
-      } else {
-        executeDecisionCore(q);
+      // If already resolved, clicking again resets and starts fresh from Tier 1
+      if (currentStep >= 4) {
+        resetPipelineForNewQuery();
       }
-    }
 
-    function executeDecisionCore(q) {
-      // Detect hard edge-case conflict keywords (Forces escalation if no prior saved case!)
       const isConflictEdge = (q.includes("矛盾") || q.includes("撤銷") || q.includes("紀律申訴") || q.includes("尚未有正式最終裁定"));
 
-      // Step 1: Search Historical Cases (Threshold >= 5)
-      const caseHits = searchBucket(KB.cases, q, 5);
-      if (caseHits.length > 0) {
-        setStage("st-case", "matched", "✅ 命中結案");
-        setStage("st-sop", "", "略過");
-        setStage("st-rule", "", "略過");
-        setStage("st-esc", "", "無須升級");
-        tierBadge.textContent = "第 1 關命中｜歷史案例庫";
-        decisionBanner.innerHTML = `<div class="decision-banner ok"><strong>✅ 第 1 關【歷史案例庫】命中前例（${caseHits[0].doc.id}）</strong>：確認最新規範未異動後，可直接套用前例結案，無須往下查 SOP 或升級！</div>`;
-        renderCitations(caseHits.slice(0, 2), "case", "歷史案例");
-        draftBox.value = caseHits[0].doc.draftTemplate || caseHits[0].doc.content;
-        writebackCheck.checked = false; // Already in historical cases
-        writebackWrap.style.opacity = "0.6";
-        lastDecision = { tier: "第 1 關：歷史案例庫", ids: caseHits.slice(0, 2).map(x => x.doc.id), query: q };
-        resetChecks();
+      // === Tier 1: Historical Cases ===
+      if (currentStep === 0) {
+        const caseHits = searchBucket(KB.cases, q, 5);
+        pulseStep2();
+        if (caseHits.length > 0) {
+          setStage("st-case", "matched", "✅ 命中結案");
+          setStage("st-sop", "", "略過");
+          setStage("st-rule", "", "略過");
+          setStage("st-esc", "", "無須升級");
+          tierBadge.textContent = "第 1 關命中｜歷史案例庫";
+          decisionBanner.innerHTML = `<div class="decision-banner ok"><strong>✅ 第 1 關【歷史案例庫】命中前例（${caseHits[0].doc.id}）</strong>：確認最新規範未異動後，可直接套用前例結案！</div>`;
+          renderCitations(caseHits.slice(0, 2), "case", "歷史案例");
+          draftBox.value = caseHits[0].doc.draftTemplate || caseHits[0].doc.content;
+          writebackCheck.checked = false;
+          writebackWrap.style.opacity = "0.6";
+          lastDecision = { tier: "第 1 關：歷史案例庫", ids: caseHits.slice(0, 2).map(x => x.doc.id), query: q };
+          currentStep = 4;
+          runBtn.textContent = "🔄 重新從第 1 關開始";
+          runBtn.style.background = "";
+          resetChecks();
+          showToast(`✅ 第 1 關命中歷史案例：${caseHits[0].doc.id}`);
+        } else {
+          setStage("st-case", "miss", "無相同前例");
+          tierBadge.textContent = "第 1 關未命中 → 待查第 2 關";
+          decisionBanner.innerHTML = `<div class="decision-banner warn"><strong>⚪ 第 1 關【歷史案例庫】查無相同前例</strong>：請再點一次按鈕，往下查詢<strong>第 2 關【作業 SOP】</strong>。</div>`;
+          citationList.innerHTML = `<div class="empty-state">第 1 關（歷史案例庫）未命中，準備進入第 2 關（作業 SOP）...</div>`;
+          currentStep = 1;
+          runBtn.textContent = "🔍 第 2 關：查詢【作業 SOP】";
+          showToast("⚪ 第 1 關無前例 → 請按下一關查【作業 SOP】");
+        }
         return;
       }
 
-      // Step 2: Search SOP (Threshold >= 4, skip if edge conflict)
-      const sopHits = isConflictEdge ? [] : searchBucket(KB.sops, q, 4);
-      if (sopHits.length > 0) {
-        setStage("st-case", "miss", "無相同前例");
-        setStage("st-sop", "matched", "✅ 命中 SOP");
-        setStage("st-rule", "", "略過");
-        setStage("st-esc", "", "無須升級");
-        tierBadge.textContent = "第 2 關命中｜作業 SOP";
-        decisionBanner.innerHTML = `<div class="decision-banner warn"><strong>⚙️ 第 1 關無前例 → 第 2 關【作業 SOP】命中（${sopHits[0].doc.id}）</strong>：依標準作業程序立即執行止血、留證與分級通報！</div>`;
-        renderCitations(sopHits.slice(0, 2), "sop", "作業 SOP");
-        draftBox.value = sopHits[0].doc.draftTemplate;
-        writebackCheck.checked = true;
-        writebackWrap.style.opacity = "1";
-        lastDecision = { tier: "第 2 關：作業 SOP", ids: sopHits.slice(0, 2).map(x => x.doc.id), query: q };
-        resetChecks();
+      // === Tier 2: SOP ===
+      if (currentStep === 1) {
+        const sopHits = isConflictEdge ? [] : searchBucket(KB.sops, q, 4);
+        pulseStep2();
+        if (sopHits.length > 0) {
+          setStage("st-sop", "matched", "✅ 命中 SOP");
+          setStage("st-rule", "", "略過");
+          setStage("st-esc", "", "無須升級");
+          tierBadge.textContent = "第 2 關命中｜作業 SOP";
+          decisionBanner.innerHTML = `<div class="decision-banner warn"><strong>⚙️ 第 2 關【作業 SOP】命中（${sopHits[0].doc.id}）</strong>：依標準作業程序立即執行止血、留證與分級通報！</div>`;
+          renderCitations(sopHits.slice(0, 2), "sop", "作業 SOP");
+          draftBox.value = sopHits[0].doc.draftTemplate;
+          writebackCheck.checked = true;
+          writebackWrap.style.opacity = "1";
+          lastDecision = { tier: "第 2 關：作業 SOP", ids: sopHits.slice(0, 2).map(x => x.doc.id), query: q };
+          currentStep = 4;
+          runBtn.textContent = "🔄 重新從第 1 關開始";
+          runBtn.style.background = "";
+          resetChecks();
+          showToast(`✅ 第 2 關命中作業 SOP：${sopHits[0].doc.id}`);
+        } else {
+          setStage("st-sop", "miss", "無單一 SOP");
+          tierBadge.textContent = "第 2 關未命中 → 待查第 3 關";
+          decisionBanner.innerHTML = `<div class="decision-banner info"><strong>⚪ 第 2 關【作業 SOP】無單一現成程序</strong>：請再點一次按鈕，往下查詢<strong>第 3 關【台灣運彩投注規範】</strong>。</div>`;
+          citationList.innerHTML = `<div class="empty-state">第 2 關（作業 SOP）未命中，準備進入第 3 關（投注規範）...</div>`;
+          currentStep = 2;
+          runBtn.textContent = "🔍 第 3 關：查詢【台灣運彩投注規範】";
+          showToast("⚪ 第 2 關無 SOP → 請按下一關查【投注規範】");
+        }
         return;
       }
 
-      // Step 3: Search Betting Rules (Threshold >= 2, skip if edge conflict)
-      const ruleHits = isConflictEdge ? [] : searchBucket(KB.rules, q, 2);
-      if (ruleHits.length > 0) {
-        setStage("st-case", "miss", "無相同前例");
-        setStage("st-sop", "miss", "無單一 SOP");
-        setStage("st-rule", "matched", "✅ 命中規範");
-        setStage("st-esc", "", "無須升級");
-        tierBadge.textContent = "第 3 關命中｜投注規範";
-        const topRules = ruleHits.slice(0, 2);
-        const ids = topRules.map(r => r.doc.id).join(" + ");
-        decisionBanner.innerHTML = `<div class="decision-banner info"><strong>⚖️ 前兩關無現成前例 → 第 3 關【台灣運彩投注規範】命中（${ids}）</strong>：組合引用明文條文客觀判定，核准後建議沉澱寫回歷史案例庫！</div>`;
-        renderCitations(topRules, "rule", "投注規範");
-        if (q.includes("網球") && (q.includes("3 串 1") || q.includes("3串1"))) {
-          draftBox.value = `【客服後送二線查證回覆｜依 ${ids} 組合判定】
+      // === Tier 3: Betting Rules ===
+      if (currentStep === 2) {
+        const ruleHits = isConflictEdge ? [] : searchBucket(KB.rules, q, 2);
+        pulseStep2();
+        if (ruleHits.length > 0) {
+          setStage("st-rule", "matched", "✅ 命中規範");
+          setStage("st-esc", "", "無須升級");
+          tierBadge.textContent = "第 3 關命中｜投注規範";
+          const topRules = ruleHits.slice(0, 2);
+          const ids = topRules.map(r => r.doc.id).join(" + ");
+          decisionBanner.innerHTML = `<div class="decision-banner info"><strong>⚖️ 第 3 關【台灣運彩投注規範】命中（${ids}）</strong>：組合引用明文條文客觀判定，核准後可沉澱寫回歷史案例庫！</div>`;
+          renderCitations(topRules, "rule", "投注規範");
+          if (q.includes("網球") && (q.includes("3 串 1") || q.includes("3串1"))) {
+            draftBox.value = `【客服後送二線查證回覆｜依 ${ids} 組合判定】
 
 一、官方賽況查證
 經核對 ATP 官方紀錄與授權數據源（Betradar），A 選手完成第一盤（6:4 勝）後，於第二盤中途因傷退賽，未完成法定盤數。
@@ -771,34 +808,47 @@
 
 三、建議一線客服口徑
 附上官方退賽紀錄與上述條文依據，以中性清楚方式向會員說明，並將本複合案例寫回歷史案例庫供未來快速結案。`;
+          } else {
+            draftBox.value = `【二線查證回覆草稿｜依 ${ids}】\n\n` + topRules.map((r, i) => `${i + 1}. 依【${r.doc.id}｜${r.doc.title}】：${r.doc.content}`).join("\n\n") + `\n\n※ 經核對官方賽況紀錄後，依上述規範條文回覆一線客服。`;
+          }
+          writebackCheck.checked = true;
+          writebackWrap.style.opacity = "1";
+          lastDecision = { tier: "第 3 關：台灣運彩投注規範", ids: topRules.map(x => x.doc.id), query: q };
+          currentStep = 4;
+          runBtn.textContent = "🔄 重新從第 1 關開始";
+          runBtn.style.background = "";
+          resetChecks();
+          showToast(`✅ 第 3 關命中投注規範：${ids}`);
         } else {
-          draftBox.value = `【二線查證回覆草稿｜依 ${ids}】\n\n` + topRules.map((r, i) => `${i + 1}. 依【${r.doc.id}｜${r.doc.title}】：${r.doc.content}`).join("\n\n") + `\n\n※ 經核對官方賽況紀錄後，依上述規範條文回覆一線客服。`;
+          setStage("st-rule", "miss", "無明文裁定");
+          tierBadge.textContent = "第 3 關未命中 → 須進入第 4 關升級";
+          decisionBanner.innerHTML = `<div class="decision-banner danger"><strong>⚪ 第 3 關【投注規範】無明文對應條文</strong>：屬極端邊界爭議，請點最後一次按鈕觸發<strong>第 4 關【升級主管／風控／法務】</strong>！</div>`;
+          citationList.innerHTML = `<div class="empty-state">前三層知識庫皆無法單獨結案，請觸發第 4 關升級呈報機制...</div>`;
+          currentStep = 3;
+          runBtn.textContent = "🚨 第 4 關：觸發升級主管／法務裁決";
+          runBtn.style.background = "linear-gradient(135deg, #dc2626, #b91c1c)";
+          showToast("🚨 前三關無解 → 請按第 4 關觸發升級裁決");
         }
-        writebackCheck.checked = true;
-        writebackWrap.style.opacity = "1";
-        lastDecision = { tier: "第 3 關：台灣運彩投注規範", ids: topRules.map(x => x.doc.id), query: q };
-        resetChecks();
         return;
       }
 
-      // Step 4: Escalate to Manager / Risk / Legal
-      setStage("st-case", "miss", "無相同前例");
-      setStage("st-sop", "miss", "無標準 SOP");
-      setStage("st-rule", "miss", "無明文裁定");
-      setStage("st-esc", "escalated", "🔴 升級裁決");
-      tierBadge.textContent = "第 4 關｜升級主管／風控／法務";
-      decisionBanner.innerHTML = `<div class="decision-banner danger"><strong>🚨 觸發第 4 關【升級呈報值班主管／風控／法務】</strong>：前三層知識庫皆無法單獨結案（屬極端邊界爭議），嚴禁自行判定派彩，立即暫緩派彩並呈報裁決！</div>`;
-      citationList.innerHTML = `
-        <div class="citation esc">
-          <div class="citation-top">
-            <span class="citation-id">ESCALATE-LEVEL-4 · 升級機制</span>
-            <span class="score-badge" style="background:var(--red-soft);color:#fca5a5;">強制升級</span>
+      // === Tier 4: Escalate ===
+      if (currentStep === 3) {
+        pulseStep2();
+        setStage("st-esc", "escalated", "🔴 升級裁決");
+        tierBadge.textContent = "第 4 關｜升級主管／風控／法務";
+        decisionBanner.innerHTML = `<div class="decision-banner danger"><strong>🚨 觸發第 4 關【升級呈報值班主管／風控／法務】</strong>：前三層知識庫皆無法單獨結案，嚴禁自行判定派彩，立即暫緩派彩並呈報裁決！</div>`;
+        citationList.innerHTML = `
+          <div class="citation esc">
+            <div class="citation-top">
+              <span class="citation-id">ESCALATE-LEVEL-4 · 升級機制</span>
+              <span class="score-badge" style="background:var(--red-soft);color:#fca5a5;">強制升級</span>
+            </div>
+            <div class="citation-title">極端邊界爭議處理原則（不越權裁定）</div>
+            <p class="citation-body">當官方網站與授權數據源比分矛盾、主辦單位尚未發布最終正式裁定，或《投注規範》無明文對應前例時：\n1. 立即暫緩該場次派彩作業，避免誤派後產生大規模重新派彩與追討風險。\n2. 彙整雙邊證據截圖（官方聲明、Betradar 紀錄、受影響注單總額），呈報值班主管、風控與法務單位做成最終裁決。\n3. 裁決結案後，務必將本案寫回【歷史案例庫】建立新前例。</p>
           </div>
-          <div class="citation-title">極端邊界爭議處理原則（不越權裁定）</div>
-          <p class="citation-body">當官方網站與授權數據源比分矛盾、主辦單位尚未發布最終正式裁定，或《投注規範》無明文對應前例時：\n1. 立即暫緩該場次派彩作業，避免誤派後產生大規模重新派彩與追討風險。\n2. 彙整雙邊證據截圖（官方聲明、Betradar 紀錄、受影響注單總額），呈報值班主管、風控與法務單位做成最終裁決。\n3. 裁決結案後，務必將本案寫回【歷史案例庫】建立新前例。</p>
-        </div>
-      `;
-      draftBox.value = `【第 4 關升級呈報單｜呈：值班主管／風控／法務單位】
+        `;
+        draftBox.value = `【第 4 關升級呈報單｜呈：值班主管／風控／法務單位】
 
 ■ 呈報原因：本案經查【歷史案例庫】、【作業 SOP】及【台灣運彩投注規範】均無明確單一結案依據，屬官方比分矛盾與未決紀律審查之極端邊界爭議。
 ■ 案件摘要：${q}
@@ -806,10 +856,15 @@
 1. 先行暫緩賽事編號 4099 派彩作業，避免誤派風險。
 2. 已留存主辦方臨時公告與 Betradar 數據源矛盾畫面截圖。
 3. 懇請主管與法務／風控指示最終認定基準，並同步擬定對外賽事公告與一線客服暫時回覆口徑。`;
-      writebackCheck.checked = true;
-      writebackWrap.style.opacity = "1";
-      lastDecision = { tier: "第 4 關：升級主管／風控／法務", ids: ["ESCALATE-LEVEL-4"], query: q };
-      resetChecks();
+        writebackCheck.checked = true;
+        writebackWrap.style.opacity = "1";
+        lastDecision = { tier: "第 4 關：升級主管／風控／法務", ids: ["ESCALATE-LEVEL-4"], query: q };
+        currentStep = 4;
+        runBtn.textContent = "🔄 重新從第 1 關開始";
+        runBtn.style.background = "";
+        resetChecks();
+        showToast("🚨 已觸發第 4 關：升級呈報主管／風控／法務");
+      }
     }
 
     function renderCitations(hits, cls, label) {
@@ -841,9 +896,10 @@
     checks.forEach(c => c.addEventListener("change", updateApproveState));
     draftBox.addEventListener("input", updateApproveState);
 
-    document.getElementById("runBtn").addEventListener("click", () => runTieredDecision(true));
+    runBtn.addEventListener("click", advanceOneTier);
     queryInput.addEventListener("input", () => {
       document.querySelectorAll(".preset-btn").forEach(b => b.classList.remove("active"));
+      resetPipelineForNewQuery();
     });
 
     document.getElementById("copyDraftBtn").addEventListener("click", () => {
